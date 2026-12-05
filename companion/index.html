@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>پیش‌نمایش دستیار سه‌بعدی</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly, playful, personal — a toy of yourself living on your screen
+   IDEA: a real desktop with the little 3D character standing on the taskbar
+   PICTURE: the live desktop mock-up itself, misty green northern hills as wallpaper
+   COLOUR and TYPE: hoodie navy + glasses-hinge orange on cool sage; Vazirmatn
+   LAYOUT: modest title, big stage, then controls and how-to in one column */
+:root{color-scheme:light dark;--bg:light-dark(#e9eee9,#0d1411);--ink:light-dark(#14201b,#e4ece7);--mut:light-dark(#4d5c55,#9fb0a7);--card:light-dark(#ffffff,#16201b);--line:light-dark(#d3ddd6,#26332c);--navy:#1e2a45;--acc:#e3952b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Vazirmatn,Tahoma,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,40px) max(4vw,14px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.15;margin:0 0 6px;font-weight:800;text-wrap:balance}
+.lead{margin:0;color:var(--mut);max-width:62ch}
+.stage{position:relative;height:clamp(460px,62vh,640px);border-radius:18px;overflow:hidden;background:#b9c6c6;box-shadow:0 18px 50px -20px rgba(10,30,20,.5),0 0 0 1px rgba(0,0,0,.08);touch-action:none;user-select:none;-webkit-user-select:none}
+.wall{position:absolute;inset:0;width:100%;height:100%}
+#c{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+#c.drag{cursor:grabbing}
+.icons{position:absolute;top:16px;right:16px;display:grid;gap:14px;pointer-events:none}
+.ic{width:78px;text-align:center;color:#fff;font-size:12.5px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.ic i{display:block;width:44px;height:34px;margin:0 auto 4px;border-radius:5px;background:linear-gradient(#f6c560,#e3a333);position:relative;box-shadow:0 2px 4px rgba(0,0,0,.25)}
+.ic i:before{content:"";position:absolute;top:-6px;right:0;width:20px;height:8px;border-radius:4px 4px 0 0;background:#e3a333}
+.ic.n i{background:linear-gradient(#fff,#dfe6ea)}.ic.n i:before{display:none}
+.task{position:absolute;inset:auto 0 0 0;height:46px;background:rgba(18,24,30,.74);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;gap:8px;color:#fff;padding:0 12px}
+.task b{width:30px;height:30px;border-radius:8px;flex:none}
+.clock{position:absolute;left:14px;font-size:12px;line-height:1.3;text-align:left;direction:rtl}
+.bubble{position:absolute;width:max-content;max-width:min(260px,78vw);background:#fff;color:#1a1a1a;border-radius:16px;padding:9px 14px;font-size:15px;line-height:1.65;box-shadow:0 8px 24px rgba(0,0,0,.25);transform:translate(-50%,-100%);pointer-events:none;transition:opacity .2s;z-index:3}
+.bubble:after{content:"";position:absolute;bottom:-7px;left:var(--tx,50%);margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:#fff}
+.bubble.off{opacity:0}
+.dots span{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:#555;animation:d 1s infinite}
+.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes d{0%,80%,100%{opacity:.25;transform:none}40%{opacity:1;transform:translateY(-3px)}}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-weight:600;text-shadow:0 1px 4px rgba(0,0,0,.5)}
+.panel{display:grid;gap:18px;padding-top:0}
+form{display:flex;gap:8px}
+input{flex:1;font:inherit;font-size:16px;padding:11px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:48px}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:999px;min-height:44px;padding:0 18px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+form button{background:var(--navy);color:#fff;border-color:var(--navy);padding:0 24px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.row>span{width:84px;color:var(--mut);font-size:14px;flex:none}
+.chip[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:0;padding:0;list-style:none}
+.how li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:15px}
+.how b{display:block;font-size:14px;color:var(--acc)}
+.note{font-size:13.5px;color:var(--mut);margin:0}
+@media(max-width:600px){.stage{height:72vh;min-height:470px;border-radius:14px}.icons{display:none}.row>span{width:100%}}
+@media(prefers-reduced-motion:reduce){.dots span{animation:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>دستیار سه‌بعدی تو، طراحی اول</h1>
+  <p class="lead">یه نسخه‌ی کوچیک و سه‌بعدی از خودت که بالای تسک‌بار ایستاده. روش کلیک کن، بکشش یه جای دیگه، یا ازش سؤال بپرس.</p>
+</header>
+
+<section class="band" style="padding-top:0">
+  <div id="stage" class="stage">
+    <svg class="wall" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fb2b8"/><stop offset=".55" stop-color="#d9e1dc"/><stop offset="1" stop-color="#e6ebe4"/></linearGradient>
+        <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9eee9" stop-opacity="0"/><stop offset="1" stop-color="#e9eee9" stop-opacity=".85"/></linearGradient>
+      </defs>
+      <rect width="1600" height="1000" fill="url(#sky)"/>
+      <path d="M0 520 C180 400 330 330 480 360 C620 390 700 300 840 260 C980 220 1100 330 1240 340 C1380 350 1480 300 1600 330 V1000 H0Z" fill="#8aa293"/>
+      <rect y="380" width="1600" height="220" fill="url(#mist)"/>
+      <path d="M0 610 C220 520 420 560 600 500 C780 440 940 520 1120 480 C1300 440 1460 500 1600 470 V1000 H0Z" fill="#5f7e66"/>
+      <path d="M0 740 C260 690 520 720 760 680 C1000 640 1240 700 1600 650 V1000 H0Z" fill="#41604a"/>
+      <path d="M560 1000 C640 900 760 850 900 820 C1040 790 1160 800 1300 760 L1340 770 C1200 830 1080 840 960 870 C840 900 740 950 700 1000Z" fill="#9db3b6" opacity=".9"/>
+      <path d="M0 880 C300 830 560 870 820 850 C1100 830 1350 880 1600 840 V1000 H0Z" fill="#2f4a37"/>
+      <g fill="#2a4232"><path d="M180 860 l10 -120 l10 120z"/><path d="M1380 850 l12 -140 l12 140z"/></g>
+      <g stroke="#2a4232" stroke-width="5" fill="none" stroke-linecap="round"><path d="M190 742 q-40 -10 -70 10 M190 742 q40 -14 72 4 M190 742 q-20 -30 -56 -36 M190 742 q24 -30 58 -34"/><path d="M1392 712 q-44 -10 -76 12 M1392 712 q44 -14 78 4 M1392 712 q-22 -32 -60 -38 M1392 712 q26 -32 62 -36"/></g>
+    </svg>
+    <div class="icons" aria-hidden="true">
+      <div class="ic"><i></i>پروژه‌ها</div>
+      <div class="ic"><i></i>عکس‌ها</div>
+      <div class="ic n"><i></i>یادداشت</div>
+    </div>
+    <canvas id="c" aria-label="کاراکتر سه‌بعدی؛ کلیک کن تا واکنش نشون بده"></canvas>
+    <div id="bubble" class="bubble off" role="status" aria-live="polite"></div>
+    <div class="task" aria-hidden="true">
+      <b style="background:linear-gradient(135deg,#4aa3ff,#1e6ad6)"></b>
+      <b style="background:linear-gradient(135deg,#ffd166,#f08a24)"></b>
+      <b style="background:linear-gradient(135deg,#7bd88f,#2e9d55)"></b>
+      <b style="background:linear-gradient(135deg,#c3a3ff,#7646d8)"></b>
+      <div class="clock" id="clock"></div>
+    </div>
+    <div id="load">در حال آماده‌سازی…</div>
+  </div>
+</section>
+
+<section class="band panel">
+  <form id="ask" autocomplete="off">
+    <input id="q" maxlength="200" placeholder="ازش یه سؤال بپرس… مثلاً «ساعت چنده؟»" aria-label="سؤال">
+    <button>بپرس</button>
+  </form>
+  <div class="row" id="outfit"><span>لباس</span>
+    <button class="chip" data-v="navy" aria-pressed="true">هودی سرمه‌ای</button>
+    <button class="chip" data-v="olive" aria-pressed="false">هودی زیتونی</button>
+    <button class="chip" data-v="tee" aria-pressed="false">تی‌شرت طوسی</button>
+  </div>
+  <div class="row" id="face"><span>صورت</span>
+    <button class="chip" data-v="beard" aria-pressed="true">ریش کامل</button>
+    <button class="chip" data-v="stache" aria-pressed="false">فقط سبیل</button>
+  </div>
+  <div class="row" id="acts"><span>واکنش‌ها</span>
+    <button data-a="wave">سلام</button>
+    <button data-a="happy">خوشحال</button>
+    <button data-a="think">فکر کردن</button>
+    <button data-a="glasses">صاف کردن عینک</button>
+    <button data-a="surprise">تعجب</button>
+    <button data-a="headbang">هدبنگ</button>
+    <button data-a="sleep">خواب</button>
+  </div>
+  <ul class="how">
+    <li><b>یه کلیک</b>سر، عینک، ریش و بدن هرکدوم یه واکنش جدا دارن.</li>
+    <li><b>کلیک پشت‌سرهم</b>اگه زیاد بزنی، سرش گیج می‌ره.</li>
+    <li><b>بکش و ول کن</b>بلندش کن و هرجا خواستی بذارش. خودش می‌افته پایین.</li>
+    <li><b>دابل‌کلیک یا نگه داشتن</b>جعبه‌ی سؤال باز می‌شه.</li>
+    <li><b>بی‌کاری</b>اگه نیم دقیقه کاری نکنی، خوابش می‌بره.</li>
+  </ul>
+  <p class="note">این یه مدل ساده‌شده برای طراحیه و بعداً می‌شه مدل دقیق‌تر رو جاش گذاشت. جواب‌ها فعلاً نمونه‌ان و وقتی داده‌ها اضافه بشن، واقعی می‌شن.</p>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const stage=$('#stage'),cv=$('#c'),bub=$('#bubble'),loadEl=$('#load');
+const fa=s=>String(s).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+const tick=()=>{const d=new Date();$('#clock').innerHTML=d.toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})+'<br>'+d.toLocaleDateString('fa-IR-u-ca-persian',{day:'numeric',month:'long'})};
+tick();setInterval(tick,20000);
+
+if(!window.THREE){loadEl.textContent='کتابخونه‌ی سه‌بعدی بارگذاری نشد.';}
+else{
+let R;
+try{R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});}catch(e){loadEl.textContent='مرورگرت WebGL نداره.';}
+if(R){
+loadEl.remove();
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+const cam=new THREE.OrthographicCamera(-1,1,1,0,.1,100);cam.position.set(0,0,30);
+scene.add(new THREE.HemisphereLight(0xfff6ea,0x3c4a60,.72));
+const key=new THREE.DirectionalLight(0xfff0dc,.85);key.position.set(-3,6,7);scene.add(key);
+const rimL=new THREE.DirectionalLight(0xa8c8ff,.7);rimL.position.set(5,3,-4);scene.add(rimL);
+const fill=new THREE.DirectionalLight(0xffffff,.3);fill.position.set(4,1,5);scene.add(fill);
+
+/* ---------- textures ---------- */
+let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const canvasTex=(w,h,draw)=>{const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t};
+const headTex=canvasTex(512,256,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);
+  for(let i=0;i<14000;i++){const u=rnd(),th=rnd()*Math.PI;let du=Math.abs(u-.25);du=Math.min(du,1-du);
+    let k=0;if(th>1.25&&th<2.35&&du>.13)k=Math.min(1,(th-1.25)*4,(2.35-th)*4)*Math.min(1,(du-.13)*8);
+    if(th>1.9&&du<=.2)k=Math.max(k,.5);if(k<=0)continue;
+    g.fillStyle=`rgba(60,38,28,${.22*k})`;g.fillRect(u*w,th/Math.PI*h,1.4,1.4)}});
+const fabric=(base,draw)=>canvasTex(1024,256,(g,w,h)=>{g.fillStyle=base;g.fillRect(0,0,w,h);
+  for(let i=0;i<6000;i++){g.fillStyle=rnd()<.5?'rgba(255,255,255,.03)':'rgba(0,0,0,.05)';g.fillRect(rnd()*w,rnd()*h,2,2)}
+  g.strokeStyle='rgba(0,0,0,.25)';g.lineWidth=2;if(draw!=='tee'){g.beginPath();g.moveTo(400,h-18);g.lineTo(430,h-110);g.lineTo(594,h-110);g.lineTo(624,h-18);g.stroke()}
+  if(typeof draw==='function')draw(g,w,h)});
+const bandana=fabric('#1e2a45',(g,w,h)=>{
+  g.save();g.beginPath();g.moveTo(380,0);for(let y=0;y<=h;y+=16)g.lineTo(360+Math.sin(y*.08)*10+y*.25,y);g.lineTo(690,h);for(let y=h;y>=0;y-=16)g.lineTo(650+Math.sin(y*.09)*10-y*.18,y);g.closePath();g.clip();
+  g.fillStyle='#f3f2ec';g.strokeStyle='#f3f2ec';
+  for(let gy=6;gy<h;gy+=26)for(let gx=330;gx<720;gx+=26){const x=gx+rnd()*10,y=gy+rnd()*9,t=rnd();g.save();g.translate(x,y);g.rotate(rnd()*6.3);g.scale(.72,.72);
+    if(t<.3){g.beginPath();g.moveTo(0,-13);g.bezierCurveTo(12,-6,10,9,0,10);g.bezierCurveTo(-9,9,-8,-2,0,-13);g.fill();g.fillStyle='#1e2a45';g.beginPath();g.arc(0,3,3.4,0,7);g.fill();g.fillStyle='#f3f2ec'}
+    else if(t<.55){for(let k=0;k<5;k++){g.beginPath();g.arc(Math.cos(k*1.257)*5,Math.sin(k*1.257)*5,3.2,0,7);g.fill()}}
+    else if(t<.75){g.beginPath();for(let k=0;k<8;k++){const r=k%2?2.5:8;g.lineTo(Math.cos(k*.785)*r,Math.sin(k*.785)*r)}g.fill()}
+    else{g.lineWidth=2;g.beginPath();g.arc(0,0,6,0,4.4);g.stroke();g.beginPath();g.arc(0,0,1.8,0,7);g.fill()}
+    g.restore()}
+  g.restore()});
+const olive=fabric('#5c6a4c');
+const tee=fabric('#86898c',g=>{g.fillStyle='rgba(22,28,24,.85)';g.save();g.translate(512,118);
+  g.beginPath();g.ellipse(0,20,40,26,0,0,7);g.fill();g.beginPath();g.moveTo(-10,-8);g.lineTo(-24,-46);g.lineTo(-2,-14);g.lineTo(6,-52);g.lineTo(10,-12);g.lineTo(30,-40);g.lineTo(20,-2);g.fill();
+  g.strokeStyle='#86898c';g.lineWidth=2;for(let i=-30;i<=30;i+=10){g.beginPath();g.moveTo(i,10);g.lineTo(i+2,30);g.stroke()}g.restore()});
+tee.userData='tee';
+const beardMap=canvasTex(512,256,(g,w,h)=>{g.fillStyle='#211812';g.fillRect(0,0,w,h);
+  for(let i=0;i<5000;i++){const x=rnd()*w,y=rnd()*h;const grey=y>150&&Math.abs(x-256)<46&&rnd()<.35;
+    g.strokeStyle=grey?'rgba(170,166,160,.8)':(rnd()<.5?'#2f2219':'#140e0a');g.lineWidth=1.3;g.beginPath();g.moveTo(x,y);g.lineTo(x+rnd()*3-1.5,y+6+rnd()*5);g.stroke()}});
+const T0=1.45,thY=th=>(th-T0)/(Math.PI-T0)*256;
+const beardAlpha=canvasTex(512,256,(g,w,h)=>{g.fillStyle='#000';g.fillRect(0,0,w,h);g.fillStyle='#fff';
+  const top=[[.08,1.62],[.15,1.64],[.23,1.82],[.32,2.0],[.41,2.14],[.5,2.22],[.59,2.14],[.68,2.0],[.77,1.82],[.85,1.64],[.92,1.62]];
+  g.beginPath();top.forEach(([u,t])=>g.lineTo(u*w,thY(t)));g.lineTo(.93*w,h);g.lineTo(.07*w,h);g.closePath();g.fill();
+  for(let i=0;i<900;i++){const k=rnd()*(top.length-1),a=top[k|0],b=top[(k|0)+1],f=k%1;const x=(a[0]+(b[0]-a[0])*f)*w,y=thY(a[1]+(b[1]-a[1])*f);g.fillRect(x+rnd()*4-2,y-rnd()*5,1.5,5)}});
+const chinMap=canvasTex(256,128,(g,w,h)=>{g.fillStyle='#211812';g.fillRect(0,0,w,h);
+  for(let i=0;i<2600;i++){const x=rnd()*w,y=rnd()*h;const grey=y>60&&Math.abs(x-64)<20&&rnd()<.55;g.strokeStyle=grey?'rgba(175,170,165,.85)':(rnd()<.5?'#30231a':'#130d09');g.lineWidth=1.2;g.beginPath();g.moveTo(x,y);g.lineTo(x+rnd()*2-1,y+5);g.stroke()}});
+const glow=(inner,outer)=>canvasTex(64,64,(g)=>{const r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,inner);r.addColorStop(1,outer);g.fillStyle=r;g.fillRect(0,0,64,64)});
+const starTex=(col)=>canvasTex(64,64,g=>{g.translate(32,32);g.fillStyle=col;g.shadowColor=col;g.shadowBlur=8;g.beginPath();for(let k=0;k<8;k++){const r=k%2?5:26;g.lineTo(Math.cos(k*.785-1.57)*r,Math.sin(k*.785-1.57)*r)}g.fill()});
+
+/* ---------- materials ---------- */
+const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.8},o));
+const skin=M(0xbb7f58,{roughness:.55});
+const headMat=new THREE.MeshPhysicalMaterial({color:0xbb7f58,map:headTex,roughness:.36,clearcoat:.2,clearcoatRoughness:.45});
+const nose=M(0xbd7f58,{roughness:.5});
+const hair=M(0x1d1510,{roughness:1,flatShading:true});
+const torsoMat=M(0xffffff,{map:bandana,roughness:.9});
+const sleeveMat=M(0x1e2a45,{roughness:.9});
+const black=M(0x15161a,{roughness:.45});
+const metal=M(0xd9d9d9,{metalness:.9,roughness:.25});
+const S_={pants:M(0x1b1d22,{roughness:.85}),shoe:M(0xeeeeea,{roughness:.6}),sole:M(0x2b2b2b)};
+
+/* ---------- build ---------- */
+const add=(p,geo,mat,x=0,y=0,z=0,part)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);if(part)m.userData.part=part;p.add(m);return m};
+const G=()=>new THREE.Group();
+const sph=(r,w=24,h=16)=>new THREE.SphereGeometry(r,w,h);
+const rig=G(),body=G();rig.add(body);scene.add(rig);rig.rotation.x=.1;
+const legs=[-1,1].map(s=>{const l=G();l.position.set(s*.15,.6,0);body.add(l);
+  add(l,new THREE.CylinderGeometry(.13,.12,.5,16),S_.pants,0,-.25,0,'leg');
+  const sh=add(l,sph(.13),S_.shoe,0,-.53,.06,'leg');sh.scale.set(1,.62,1.5);
+  const so=add(l,new THREE.CylinderGeometry(.14,.14,.03,20),S_.sole,0,-.585,.06,'leg');so.scale.set(1,1,1.45);return l});
+const chest=G();chest.position.y=.55;body.add(chest);
+const lp=[[0,-.04],[.37,-.03],[.44,.06],[.46,.25],[.43,.45],[.34,.6],[.16,.67],[0,.68]].map(([x,y])=>new THREE.Vector2(x,y));
+const torso=add(chest,new THREE.LatheGeometry(lp,48,-Math.PI,Math.PI*2),torsoMat,0,0,0,'body');torso.scale.z=.8;
+const hood=G();chest.add(hood);
+const hr=add(hood,new THREE.TorusGeometry(.2,.085,12,32),sleeveMat,0,.62,-.03,'body');hr.rotation.x=Math.PI/2;
+add(hood,sph(.23),sleeveMat,0,.55,-.24,'body').scale.set(1.25,.85,.7);
+[-1,1].forEach(s=>{const st=add(hood,new THREE.CylinderGeometry(.012,.012,.32,6),M(0x101828),s*.07,.44,.355,'body');st.rotation.x=-.12;
+  add(hood,new THREE.CylinderGeometry(.018,.018,.06,8),metal,s*.07,.26,.375,'body')});
+const collar=add(chest,new THREE.TorusGeometry(.16,.03,8,28),M(0x75787b),0,.645,.01,'body');collar.rotation.x=Math.PI/2;collar.visible=false;
+const neck=add(chest,new THREE.CylinderGeometry(.1,.11,.16,16),skin,0,.7,0,'head');
+const arms=[-1,1].map(s=>{const sh=G();sh.position.set(s*.4,.52,0);chest.add(sh);
+  add(sh,new THREE.CylinderGeometry(.11,.1,.36,14),sleeveMat,0,-.17,0,'arm');add(sh,sph(.115),sleeveMat,0,0,0,'arm');
+  const el=G();el.position.y=-.33;sh.add(el);add(el,sph(.1),sleeveMat,0,0,0,'arm');
+  const fore=add(el,new THREE.CylinderGeometry(.098,.09,.3,14),sleeveMat,0,-.15,0,'arm');
+  const cuff=add(el,new THREE.TorusGeometry(.083,.028,8,18),sleeveMat,0,-.3,0,'arm');cuff.rotation.x=Math.PI/2;
+  const hand=add(el,sph(.095),skin,0,-.39,0,'arm');hand.scale.set(1,1.12,.9);
+  const th=add(el,sph(.04),skin,-s*.07,-.36,.04,'arm');
+  return{sh,el,fore,cuff}});
+const headP=G();headP.position.y=.74;chest.add(headP);
+const head=G();head.position.y=.5;headP.add(head);
+const skull=add(head,sph(.5,40,28),headMat,0,0,0,'head');skull.scale.set(.96,1.04,.98);
+[-1,1].forEach(s=>{add(head,sph(.1),skin,s*.475,-.02,-.02,'head').scale.set(.5,1.05,.8)});
+const ring=add(head,new THREE.TorusGeometry(.03,.008,8,20),metal,-.5,-.11,.01,'head');ring.rotation.y=Math.PI/2;
+const eyes=[-1,1].map(s=>{const e=G();e.position.set(s*.165,0,.43);head.add(e);
+  add(e,sph(.08),M(0xf7f4ef,{roughness:.3}),0,0,0,'face').scale.z=.45;
+  const iris=G();e.add(iris);add(iris,sph(.048),M(0x3b2417,{roughness:.3}),0,0,.028,'face').scale.z=.35;
+  add(iris,sph(.026),M(0x0b0705,{roughness:.2}),0,0,.04,'face').scale.z=.3;
+  add(iris,sph(.012),M(0xffffff,{emissive:0xffffff}),.016,.018,.05,'face');
+  const lid=add(e,sph(.083,24,12),headMat,0,0,.004,'face');lid.scale.z=.5;lid.visible=false;
+  return{e,iris,lid}});
+const brows=[-1,1].map(s=>{const b=add(head,sph(1,12,8),hair,s*.17,.135,.445,'face');b.scale.set(.115,.034,.045);return b});
+const nz=add(head,sph(.07),nose,0,-.12,.47,'face');nz.scale.set(.85,1.05,.95);
+const glasses=G();head.add(glasses);
+const lensM=new THREE.MeshStandardMaterial({color:0x6aa6ff,transparent:true,opacity:.13,metalness:.6,roughness:.08});
+[-1,1].forEach(s=>{const rg=add(glasses,new THREE.TorusGeometry(.115,.017,10,40),black,s*.17,0,.5,'glasses');
+  add(glasses,new THREE.CircleGeometry(.112,32),lensM,s*.17,0,.5,'glasses');
+  const t=add(glasses,new THREE.BoxGeometry(.013,.02,.5),black,s*.385,.02,.27,'glasses');t.rotation.y=Math.atan2(-s*.18,.45);
+  add(glasses,new THREE.BoxGeometry(.035,.03,.045),M(0xe3952b,{metalness:.5,roughness:.35}),s*.287,.02,.48,'glasses')});
+add(glasses,new THREE.TorusGeometry(.055,.013,8,16,Math.PI),black,0,.01,.51,'glasses');
+const beard=G();head.add(beard);
+const shell=add(beard,new THREE.SphereGeometry(.515,48,24,-.2,Math.PI+.4,T0,Math.PI-T0),new THREE.MeshStandardMaterial({map:beardMap,alphaMap:beardAlpha,alphaTest:.5,side:THREE.DoubleSide,roughness:1}),0,0,0,'beard');
+shell.scale.set(.97,1.03,.98);
+const chin=add(beard,sph(.25,20,14),new THREE.MeshStandardMaterial({map:chinMap,roughness:1,flatShading:true}),0,-.56,.25,'beard');chin.scale.set(1.08,.85,.92);
+const stache=G();stache.position.set(0,-.225,.46);head.add(stache);
+const st1=add(stache,new THREE.TorusGeometry(.11,.042,8,22,Math.PI),hair,0,0,0,'beard');st1.scale.set(1,.5,.7);
+const mouth=G();mouth.position.set(0,-.29,.462);head.add(mouth);
+const mo=add(mouth,sph(1,16,10),M(0x4a221d,{roughness:.6}),0,0,0,'beard');
+const smileArc=add(mouth,new THREE.TorusGeometry(.05,.012,6,16,Math.PI),M(0x5a2a22),0,0,.01,'beard');
+const blushM=new THREE.MeshBasicMaterial({map:glow('rgba(240,110,110,.9)','rgba(240,110,110,0)'),transparent:true,depthWrite:false,opacity:0});
+[-1,1].forEach(s=>add(head,new THREE.PlaneGeometry(.17,.11),blushM,s*.27,-.12,.42));
+const spark=new THREE.Sprite(new THREE.SpriteMaterial({map:starTex('#fffbe0'),transparent:true,depthWrite:false,opacity:0}));spark.position.set(.2,.42,.32);head.add(spark);
+const stars=[0,1,2].map(()=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:starTex('#ffd23a'),transparent:true,depthWrite:false}));s.scale.setScalar(.16);s.visible=false;head.add(s);return s});
+const shadow=new THREE.Mesh(new THREE.CircleGeometry(1,32),new THREE.MeshBasicMaterial({map:glow('rgba(0,0,0,.45)','rgba(0,0,0,0)'),transparent:true,depthWrite:false}));scene.add(shadow);
+
+/* ---------- outfits ---------- */
+const outfits={navy:{map:bandana,c:0x1e2a45},olive:{map:olive,c:0x5c6a4c},tee:{map:tee,c:0x86898c}};
+function wear(k){const o=outfits[k];torsoMat.map=o.map;torsoMat.needsUpdate=true;sleeveMat.color.setHex(o.c);
+  const t=k==='tee';hood.visible=!t;collar.visible=t;arms.forEach(a=>{a.fore.material=t?skin:sleeveMat;a.cuff.visible=!t})}
+function face(k){const b=k==='beard';beard.visible=b;st1.scale.set(b?1:1.15,b?.5:.6,.7);chin.visible=b;}
+
+/* ---------- layout / coords ---------- */
+let W=1,H=1,S=100,floor=0;const TB=46;
+const st={x:0,y:0,vy:0,drag:false,ox:0,oy:0,placed:false};
+function resize(){W=stage.clientWidth;H=stage.clientHeight;R.setSize(W,H,false);
+  S=Math.max(150,Math.min(H*.42,290))/2.35;cam.left=-W/2/S;cam.right=W/2/S;cam.top=H/S;cam.bottom=0;cam.updateProjectionMatrix();
+  floor=TB/S+.02;if(!st.placed){st.x=W>620?W/2/S-1.3:0;st.y=floor;st.placed=true}
+  st.x=Math.max(-W/2/S+.6,Math.min(W/2/S-.6,st.x));if(!st.drag&&st.y<floor)st.y=floor}
+const ro=new ResizeObserver(resize);ro.observe(stage);resize();
+const toWorld=(e)=>{const r=stage.getBoundingClientRect();return{x:(e.clientX-r.left-W/2)/S,y:(H-(e.clientY-r.top))/S,sx:e.clientX-r.left,sy:e.clientY-r.top}};
+
+/* ---------- pose + actions ---------- */
+const base={bx:0,by:0,bsx:1,bsy:1,lean:0,twist:0,hx:0,hy:0,hz:0,aLx:0,aLz:-.12,eLx:0,eLz:0,aRx:0,aRz:.12,eRx:0,eRz:0,legL:0,legR:0,eye:1,lx:0,ly:0,brow:0,tilt:0,mouth:0,smile:.45,blush:0,gy:0};
+const cur={...base};
+let act=null,actT=0,lastInput=performance.now(),look={x:0,y:3,t:0},blinkAt=1,sleeping=false,idleAt=performance.now()+7000;
+const env=(t,d,a=.28)=>{const v=Math.max(0,Math.min(1,t/a,(d-t)/a));return v*v*(3-2*v)};
+const A={
+ wave:{d:2.4,f(t,p,e){p.aRz=.12+2.5*e;p.aRx=-.2*e;p.eRz=(.25+.45*Math.sin(t*11))*e;p.smile=.2+.7*e;p.brow=.4*e;p.hz=-.12*e;p.lx=.4*e}},
+ happy:{d:2.2,f(t,p,e){const j=Math.abs(Math.sin(t*7));p.by=.16*j*e;p.bsy=1+(.06*j-.03)*e;p.aRz=.12+2.3*e;p.aLz=-.12-2.3*e;p.eRz=.3*e;p.eLz=-.3*e;p.eye=1-.85*e;p.smile=1;p.mouth=.45*e;p.blush=e}},
+ think:{d:3.2,f(t,p,e){p.aLx=-1.15*e;p.aLz=-.12+.5*e;p.eLx=-1.75*e+.08*Math.sin(t*7)*e;p.hx=-.12*e;p.hy=.25*e;p.lx=.6*e;p.ly=.8*e;p.tilt=.8*e;p.brow=.25*e;p.smile=0;p.hz=.06*e}},
+ glasses:{d:2,f(t,p,e){p.aRx=-1.35*e;p.aRz=.12-.4*e;p.eRx=-2.05*e;p.gy=(t>.7&&t<1.3?.02:0);p.hx=.05*e;p.eye=t>.8&&t<1.1?.15:1;p.smile=.3}},
+ surprise:{d:1.6,f(t,p,e){p.by=t<.45?.22*Math.sin(t/.45*Math.PI):0;p.eye=1+.3*e;p.brow=1*e;p.mouth=.9*e;p.smile=0;p.aLz=-.12-.7*e;p.aRz=.12+.7*e;p.eLz=-.5*e;p.eRz=.5*e}},
+ rub:{d:2.2,f(t,p,e){p.aRz=.12+1.9*e;p.aRx=-.7*e;p.eRx=-1.4*e;p.eRz=(.5+.15*Math.sin(t*16))*e;p.eye=1-.75*e;p.mouth=.35*e;p.smile=-.3*e;p.brow=-.2*e;p.hz=.1*e;p.hx=.08*e}},
+ tickle:{d:2,f(t,p,e){p.bx=.04*Math.sin(t*34)*e;p.lean=.07*Math.sin(t*17)*e;p.aLx=-.7*e;p.aRx=-.7*e;p.aLz=-.12+.55*e;p.aRz=.12-.55*e;p.eLx=-.9*e;p.eRx=-.9*e;p.eye=1-.85*e;p.mouth=(.45+.3*Math.sin(t*24))*e;p.smile=1;p.blush=e;p.hz=.08*Math.sin(t*9)*e}},
+ beard:{d:2.4,f(t,p,e){p.aLx=-1.1*e;p.aLz=-.12+.45*e;p.eLx=(-1.8+.12*Math.sin(t*9))*e;p.hx=-.1*e;p.brow=-.3*e;p.tilt=-.8*e;p.smile=-.2*e;p.ly=-.2*e}},
+ dizzy:{d:3.2,f(t,p,e){p.hz=.25*Math.sin(t*5)*e;p.lean=.08*Math.sin(t*5+1)*e;p.lx=Math.cos(t*11)*e;p.ly=Math.sin(t*11)*e;p.mouth=.3*e;p.smile=-.4*e;p.brow=.4*e;p.aLz=-.12-.3*e;p.aRz=.12+.3*e}},
+ headbang:{d:3.4,f(t,p,e){const b=.5+.5*Math.sin(t*14);p.hx=(.38*b-.08)*e;p.by=.03*b*e;p.aRz=.12+2.55*e;p.eRz=.2*e;p.eye=1-.9*e;p.mouth=(.4+.4*b)*e;p.brow=-.5*e;p.tilt=1*e;p.smile=0;p.aLx=-.5*e;p.eLx=-1*e;p.legR=-.15*b*e}},
+ talk:{d:3,f(t,p,e){p.mouth=Math.max(0,.55*Math.sin(t*17)*Math.sin(t*5.3+1))*e;p.aRx=(-.35+.12*Math.sin(t*3))*e;p.eRx=-.7*e;p.aRz=.12-.15*e;p.hx=.04*Math.sin(t*4)*e;p.brow=.2*Math.max(0,Math.sin(t*2))*e;p.smile=.4}},
+ land:{d:.55,f(t,p){const k=Math.sin(Math.min(1,t/.55)*Math.PI);p.bsy=1-.16*k;p.bsx=1+.1*k;p.eye=1-.6*k}},
+ dangle:{d:1e9,f(t,p,e){p.legL=.35*Math.sin(t*6);p.legR=-.35*Math.sin(t*6);p.aLz=-.12-1.1*e;p.aRz=.12+1.1*e;p.eye=1.25;p.brow=.7;p.mouth=.55;p.smile=0;p.hz=.05*Math.sin(t*3)}},
+ sleep:{d:1e9,f(t,p,e){p.eye=.0;p.hx=.28*e;p.hz=.1*e;p.bsy=1+.025*Math.sin(t*1.4);p.smile=.05;p.mouth=.08+.06*Math.sin(t*1.4);p.lx=0;p.ly=0}},
+};
+function play(n,dur){act={n,...A[n],d:dur||A[n].d};actT=0;if(n!=='sleep')sleeping=false;stars.forEach(s=>s.visible=n==='dizzy')}
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+
+/* ---------- bubble ---------- */
+let bubTimer=0,typeTimer=0;
+function say(text,ms){clearInterval(typeTimer);clearTimeout(bubTimer);bub.classList.remove('off');bub.textContent='';let i=0;
+  typeTimer=setInterval(()=>{bub.textContent=text.slice(0,++i);if(i>=text.length)clearInterval(typeTimer)},24);
+  bubTimer=setTimeout(()=>bub.classList.add('off'),ms||Math.max(2600,text.length*75));}
+function thinking(){clearInterval(typeTimer);clearTimeout(bubTimer);bub.classList.remove('off');bub.innerHTML='<span class="dots"><span></span><span></span><span></span></span>'}
+
+/* ---------- brain (placeholder) ---------- */
+const brain={answer(q){const t=q.replace(/ي/g,'ی').replace(/ك/g,'ک');const has=(...w)=>w.some(x=>t.includes(x));const d=new Date();
+  if(has('ساعت'))return'الان ساعت '+d.toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})+' است.';
+  if(has('تاریخ','چندمه','امروز'))return'امروز '+d.toLocaleDateString('fa-IR-u-ca-persian',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' است.';
+  if(has('اسم'))return'هنوز اسم ندارم! یه اسم خوب برام انتخاب کن.';
+  if(has('کی هستی','چی هستی','تو کی'))return'من نسخه‌ی کوچیک و سه‌بعدی خودتم! قراره دستیار روزانه‌ات بشم.';
+  if(has('خوبی','چطوری','حالت'))return'خوبم، مرسی! تو چطوری؟ کاری از دستم برمیاد؟';
+  if(has('سلام','درود'))return pick(['سلام رفیق! چه خبر؟','سلام! خوش اومدی. چی لازم داری؟']);
+  if(has('جوک','بخندون'))return pick(['آرایشگره پرسید: کوتاه کنم یا فقط برق بندازم؟','می‌پرسن عینکت چرا گرده؟ می‌گم که دنیا رو کامل ببینم!']);
+  if(has('آهنگ','موسیقی','متال','راک'))return'متال؟ همیشه! دکمه‌ی «هدبنگ» رو بزن.';
+  if(has('ممنون','مرسی','دمت'))return'خواهش می‌کنم! هر وقت خواستی صدام کن.';
+  return pick(['سؤال خوبیه! ولی هنوز اطلاعاتم رو بهم ندادن. داده‌ها که اضافه بشه، جوابش رو بلد می‌شم.','اینو هنوز یاد نگرفتم. فعلاً فقط احوال‌پرسی، ساعت و تاریخ بلدم.'])}};
+function ask(q){q=q.trim();if(!q)return;wake();thinking();play('think',1.4);
+  setTimeout(()=>{const a=brain.answer(q);say(a);play('talk',Math.min(5,1+a.length*.06))},1300)}
+$('#ask').addEventListener('submit',e=>{e.preventDefault();ask($('#q').value);$('#q').value=''});
+
+/* ---------- reactions ---------- */
+const lines={head:['آخ! سرم برق افتاد.','دست نزن، تازه تیغش زدم!','هوی! مگه توپ بسکتباله؟'],glasses:['عینکم! بدون اون همه‌چی تاره.','صبر کن صافش کنم…'],
+ beard:['هوم… ریشم رو نکش!','این ریش کلی زحمت داره ها.'],stache:['سبیلم رو ول کن!','این سبیل یه عمر زحمته.'],body:['قلقلکم میاد!','هههه، نکن!'],arm:['دستم رو ول کن!','چیه؟ دست بدیم؟'],leg:['پامو لگد نکن!','وای، کفشم!']};
+let clicks=[],faceMode='beard';
+function react(part){const now=performance.now();clicks=clicks.filter(t=>now-t<2500);clicks.push(now);
+  if(sleeping){wake(true);return}
+  if(clicks.length>=6){clicks=[];play('dizzy');say('بسه دیگه! سرم گیج رفت…');return}
+  if(part==='head'){play('rub');sparkle=1;say(pick(lines.head))}
+  else if(part==='glasses'||part==='face'){play('glasses');say(pick(lines.glasses))}
+  else if(part==='beard'){play('beard');say(pick(faceMode==='beard'?lines.beard:lines.stache))}
+  else if(part==='arm'){play('wave');say(pick(lines.arm))}
+  else if(part==='leg'){play('surprise');say(pick(lines.leg))}
+  else{play('tickle');say(pick(lines.body))}}
+function wake(fromClick){lastInput=performance.now();if(sleeping){sleeping=false;play('surprise');say('ها؟ چی شد؟ بیدارم، بیدارم!')}}
+let sparkle=0;
+
+/* ---------- pointer ---------- */
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+function hit(e){const r=stage.getBoundingClientRect();ndc.set((e.clientX-r.left)/W*2-1,-((e.clientY-r.top)/H)*2+1);ray.setFromCamera(ndc,cam);
+  const h=ray.intersectObject(rig,true).find(i=>i.object.visible&&i.object.userData.part);return h?h.object.userData.part:null}
+let down=null,lastClick=0,pressT=0;
+cv.addEventListener('pointerdown',e=>{const part=hit(e);lastInput=performance.now();if(!part)return;const w=toWorld(e);
+  down={part,sx:w.sx,sy:w.sy,ox:w.x-st.x,oy:w.y-st.y,moved:false,id:e.pointerId};cv.setPointerCapture(e.pointerId);
+  clearTimeout(pressT);pressT=setTimeout(()=>{if(down&&!down.moved){down.long=true;openAsk()}},600)});
+cv.addEventListener('pointermove',e=>{const w=toWorld(e);look={x:w.x,y:w.y,t:performance.now()};lastInput=look.t;
+  if(!down)return;if(!down.moved&&Math.hypot(w.sx-down.sx,w.sy-down.sy)>7){down.moved=true;clearTimeout(pressT);st.drag=true;cv.classList.add('drag');wake();play('dangle');say(pick(['هوی! کجا می‌بری منو؟','وای، ارتفاع!']),1800)}
+  if(st.drag){st.tx=w.x-down.ox;st.ty=Math.max(floor,w.y-down.oy)}});
+document.addEventListener('pointermove',e=>{if(e.target===cv)return;const w=toWorld(e);look={x:w.x,y:w.y,t:performance.now()}});
+const up=e=>{clearTimeout(pressT);if(!down)return;
+  if(st.drag){st.drag=false;cv.classList.remove('drag');st.vy=0;act=null}
+  else if(!down.long){const now=performance.now();if(now-lastClick<320){openAsk()}else react(down.part);lastClick=now}
+  down=null};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+function openAsk(){play('wave',1.4);say('بپرس، گوشم با توئه!',2500);const q=$('#q');q.focus({preventScroll:true});q.scrollIntoView({block:'nearest',behavior:'smooth'})}
+
+document.querySelectorAll('#acts button').forEach(b=>b.addEventListener('click',()=>{wake();const a=b.dataset.a;
+  if(a==='sleep'){sleeping=true;play('sleep');say('خُرررر… پففف…',2500);return}
+  play(a);const t={wave:'سلام! خوش اومدی.',happy:'آخ‌جون!',think:'هوم… بذار فکر کنم.',glasses:'آهان، حالا بهتر شد.',surprise:'جدی؟!',headbang:'متال!'}[a];if(t)say(t,2000)}));
+const chips=(id,fn)=>document.querySelectorAll(id+' .chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll(id+' .chip').forEach(x=>x.setAttribute('aria-pressed',x===b));fn(b.dataset.v)}));
+chips('#outfit',k=>{wear(k);play('happy',1.2)});chips('#face',k=>{faceMode=k;face(k);play('glasses',1.4)});
+
+/* ---------- loop ---------- */
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last=performance.now(),time=0;
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;time+=dt;
+  // physics
+  if(st.drag){const px=st.x;st.x+=(st.tx-st.x)*Math.min(1,dt*14);st.y+=(st.ty-st.y)*Math.min(1,dt*14);st.vx=(st.x-px)/dt}
+  else{st.vx=0;if(st.y>floor+.001){st.vy-=26*dt;st.y+=st.vy*dt;if(st.y<=floor){st.y=floor;if(st.vy<-3){play('land');if(Math.random()<.5)say(pick(['اوف! رسیدم.','جای خوبیه، می‌مونم.']),1800)}st.vy=0}}}
+  st.x=Math.max(-W/2/S+.6,Math.min(W/2/S-.6,st.x));
+  rig.position.set(st.x,st.y,0);rig.rotation.y=Math.max(-.32,Math.min(.32,-st.x*.06));
+  shadow.position.set(st.x,floor+.03,-2);const hgt=st.y-floor;shadow.scale.set(.75/(1+hgt*.6),.13/(1+hgt*.6),1);shadow.material.opacity=1/(1+hgt);
+  // idle scheduling
+  if(!act&&!sleeping&&!st.drag){if(now-lastInput>30000){sleeping=true;play('sleep');say('خُرررر… پففف…',3000)}
+    else if(now>idleAt){idleAt=now+8000+Math.random()*8000;play(pick(['glasses','think','beard','wave']));}}
+  if(sleeping&&Math.random()<dt/4)say('ز… ز… ز…',1600);
+  // base pose
+  const p={...base};p.bsy=1+.014*Math.sin(time*2.2);p.hz=.025*Math.sin(time*.7);
+  const hx=st.x,hy=st.y+1.9;let tx=look.x,ty=look.y;if(now-look.t>4000){tx=hx+Math.sin(time*.5)*1.2;ty=hy+Math.sin(time*.37)*.4}
+  const dx=tx-hx,dy=ty-hy;p.hy=Math.max(-.6,Math.min(.6,dx*.16))-rig.rotation.y;p.hx=Math.max(-.3,Math.min(.3,-dy*.12));p.lx=Math.max(-1,Math.min(1,dx*.2));p.ly=Math.max(-1,Math.min(1,dy*.2));
+  if(time>blinkAt){if(time>blinkAt+.13)blinkAt=time+2+Math.random()*3.5;else p.eye=.05}
+  if(st.drag)p.lean=Math.max(-.4,Math.min(.4,-(st.vx||0)*.04));
+  if(act){actT+=dt;const e=env(actT,act.d);act.f(actT,p,e);if(actT>=act.d){act=null;stars.forEach(s=>s.visible=false)}}
+  if(reduce){p.bx=0;}
+  // smooth
+  for(const k in p){const r=k==='eye'?40:(k==='by'||k==='bsy'||k==='bsx'||k==='mouth'||k==='bx'?30:12);cur[k]+=(p[k]-cur[k])*(1-Math.exp(-dt*r))}
+  const c=cur;
+  body.position.set(c.bx,c.by,0);body.scale.set(c.bsx,c.bsy,c.bsx);chest.rotation.set(0,c.twist,c.lean);
+  headP.rotation.set(c.hx,c.hy,c.hz);
+  arms[0].sh.rotation.set(c.aLx,0,c.aLz);arms[0].el.rotation.set(c.eLx,0,c.eLz);arms[1].sh.rotation.set(c.aRx,0,c.aRz);arms[1].el.rotation.set(c.eRx,0,c.eRz);
+  legs[0].rotation.x=c.legL;legs[1].rotation.x=c.legR;
+  eyes.forEach((o,i)=>{const ey=Math.max(.06,c.eye);o.e.scale.set(1,Math.min(1.3,ey),1);o.iris.position.set(c.lx*.024,c.ly*.022,0)});
+  brows.forEach((b,i)=>{const s=i?1:-1;b.position.y=.135+c.brow*.045-(c.eye<.5?.015:0);b.rotation.z=s*(c.tilt*.28-.06)});
+  mo.scale.set(.055,.008+.05*Math.max(0,c.mouth),.022);
+  smileArc.visible=Math.abs(c.smile)>.12&&c.mouth<.35;smileArc.rotation.z=c.smile>0?Math.PI:0;smileArc.scale.set(1,Math.min(1,Math.abs(c.smile)),1);smileArc.position.y=c.smile>0?.012:-.03;
+  blushM.opacity=c.blush*.55;glasses.position.y=c.gy;
+  if(sparkle>0){sparkle-=dt*1.4;spark.material.opacity=Math.sin(Math.max(0,sparkle)*Math.PI);spark.scale.setScalar(.12+.18*(1-sparkle));spark.material.rotation=time*3}
+  stars.forEach((s,i)=>{if(!s.visible)return;const a=time*4+i*2.09;s.position.set(Math.cos(a)*.45,.62+Math.sin(time*6+i)*.03,Math.sin(a)*.45)});
+  // bubble anchor
+  const top=st.y+2.45*c.bsy+c.by;let bx=W/2+st.x*S,byy=H-top*S-6;const bw=bub.offsetWidth||200;const cl=Math.max(bw/2+8,Math.min(W-bw/2-8,bx));
+  bub.style.left=cl+'px';bub.style.top=Math.max(bub.offsetHeight+8,byy)+'px';bub.style.setProperty('--tx',(bw/2+(bx-cl))+'px');
+  R.render(scene,cam)}
+requestAnimationFrame(frame);
+setTimeout(()=>{play('wave');say('سلام! من دستیارتم. روم کلیک کن یا ازم سؤال بپرس.',4200)},500);
+}}
+}
+</script>
+</body>
+</html>
