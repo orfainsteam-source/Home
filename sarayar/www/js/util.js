@@ -196,6 +196,7 @@
   window.U = {
     J: J, toLatin: toLatin, toFa: toFa, group: group, parseNum: parseNum, words: words,
     esc: esc, uid: uid, clone: clone, normPhone: normPhone, sum: sum, debounce: debounce,
-    roundTo: roundTo, cardFmt: cardFmt, pad: pad
+    roundTo: roundTo, cardFmt: cardFmt, pad: pad,
+    hashCode: function (s) { var h = 0; s = String(s); for (var i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; } return h; }
   };
 })();

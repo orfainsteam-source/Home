@@ -10,7 +10,7 @@ BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
 PLAT="$(ls "$SDK/platforms" | grep -E '^android-[0-9]+$' | sort -V | tail -1)"
 JAR="$SDK/platforms/$PLAT/android.jar"
 VCODE="${VERSION_CODE:-1}"
-VNAME="${VERSION_NAME:-1.0.$VCODE}"
+VNAME="${VERSION_NAME:-2.0.$VCODE}"
 OUT="${OUT_APK:-build/sarayar.apk}"
 echo "build-tools: $BT  platform: $PLAT  version: $VNAME ($VCODE)"
 

@@ -12,9 +12,11 @@
   App.emptyState = emptyState;
 
   function txIcon(t) {
-    if (t.type === 'payment') return '<span class="ic-soft c-success">' + I('hand-coins', 'sm') + '</span>';
+    if (t.type === 'payment') return '<span class="ic-soft c-success">' + I(t.sms ? 'message-square-text' : 'hand-coins', 'sm') + '</span>';
     if (t.type === 'income') return '<span class="ic-soft c-info">' + I('banknote', 'sm') + '</span>';
-    if (t.type === 'charge') return '<span class="ic-soft c-muted">' + I('receipt-text', 'sm') + '</span>';
+    if (t.type === 'charge') return '<span class="ic-soft ' + (t.kind === 'late' ? 'c-danger' : 'c-muted') + '">' + I(t.kind === 'late' ? 'timer' : t.kind === 'plan' ? 'layers' : 'receipt-text', 'sm') + '</span>';
+    if (t.type === 'credit') return '<span class="ic-soft c-info">' + I('badge-percent', 'sm') + '</span>';
+    if (t.type === 'transfer') return '<span class="ic-soft c-muted">' + I('arrow-left-right', 'sm') + '</span>';
     var c = S.cat(t.category);
     return '<span class="ic-soft" style="background:' + c.color + '1f;color:' + c.color + '">' + I(c.icon || 'tag', 'sm') + '</span>';
   }
@@ -22,6 +24,8 @@
     var u = t.unitId ? S.unit(t.unitId) : null;
     if (t.type === 'payment') return 'پرداخت ' + (u ? S.unitTitle(u) : 'واحد حذف‌شده');
     if (t.type === 'charge') return (t.title || 'بدهی') + (u ? ' — ' + S.unitTitle(u) : '');
+    if (t.type === 'credit') return (t.title || 'بستانکاری') + (u ? ' — ' + S.unitTitle(u) : '');
+    if (t.type === 'transfer') return t.title || 'انتقال بین حساب‌ها';
     return t.title || (t.type === 'expense' ? S.cat(t.category).name : 'درآمد');
   }
   function txSub(t) {
@@ -29,16 +33,19 @@
     if (t.type === 'payment') {
       var u = S.unit(t.unitId); if (u) { var oc = S.occupant(u); if (oc.name) parts.push(oc.name); }
       if (t.method) parts.push(S.METHODS[t.method] || t.method);
-    } else if (t.type === 'expense') parts.push(S.cat(t.category).name);
+      if (t.no) parts.push('رسید ' + U.toFa(t.no));
+    } else if (t.type === 'expense') { parts.push(S.cat(t.category).name); if (t.vendor) parts.push(t.vendor); }
     else if (t.type === 'charge' && t.payer === 'owner') parts.push('سهم مالک');
+    else if (t.type === 'credit') parts.push('بستانکاری واحد');
+    if (S.b.accounts.length && (t.type === 'payment' || t.type === 'expense' || t.type === 'income') && t.account) parts.push(S.account(t.account).name);
     parts.push(J.short(t.date));
     return parts.join('، ');
   }
   function txRow(t) {
     var sign = t.type === 'payment' || t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '';
-    var cls = t.type === 'payment' || t.type === 'income' ? 'pos' : t.type === 'expense' ? 'neg' : '';
+    var cls = t.type === 'payment' || t.type === 'income' ? 'pos' : t.type === 'expense' ? 'neg' : t.type === 'credit' ? 'info' : '';
     return '<button class="item" data-act="tx" data-id="' + t.id + '">' + txIcon(t) + '<span class="grow"><span class="t ellipsis" style="display:block">' + esc(txTitle(t)) +
-      '</span><span class="s ellipsis" style="display:block">' + esc(txSub(t)) + '</span></span><span class="amt ' + cls + '">' + sign + App.money(t.amount) + '</span></button>';
+      (t.att && t.att.length ? ' ' + I('paperclip', 'xs') : '') + '</span><span class="s ellipsis" style="display:block">' + esc(txSub(t)) + '</span></span><span class="amt ' + cls + '">' + sign + App.money(t.amount) + '</span></button>';
   }
   App.txRow = txRow; App.txTitle = txTitle;
 
@@ -88,18 +95,22 @@
       return {
         tab: 'home',
         header: '<button class="building-switch" data-switch><span class="t">' + esc(S.b.name) + '</span>' + I('chevron-down', 'sm') + '</button>',
-        actions: [{ id: 'set', icon: 'settings', label: 'تنظیمات', run: function () { App.go('settings'); } }]
+        actions: [{ id: 'search', icon: 'search', label: 'جست‌وجو', ro: true, run: function () { App.go('search'); } },
+          { id: 'set', icon: 'settings', label: 'تنظیمات', ro: true, run: function () { App.go('settings'); } }]
       };
     },
     render: function () {
-      var b = S.b, fund = S.fund(), debt = S.totalDebt(), per = J.currentPeriod(), rg = S.periodRange(per), sm = S.summary(rg.from, rg.to);
-      var h = '<div class="hero"><div class="lbl">' + I('piggy-bank', 'sm') + 'موجودی صندوق ساختمان</div><div class="big' + (fund < 0 ? ' neg-hero' : '') + '">' + App.money(fund) + '</div>' +
+      var b = S.b, fund = S.fund(), debt = S.totalDebt(), per = J.currentPeriod(), rg = S.periodRange(per), sm = S.summary(rg.from, rg.to), ro = App.ro();
+      var priv = !!S.data.settings.privacy;
+      var h = '<div class="hero"><div class="lbl">' + I('piggy-bank', 'sm') + 'موجودی صندوق ساختمان<button class="hero-eye" data-act="priv" aria-label="' + (priv ? 'نمایش مبالغ' : 'پنهان کردن مبالغ') + '">' + I(priv ? 'eye-off' : 'eye', 'sm') + '</button></div><div class="big' + (fund < 0 ? ' neg-hero' : '') + '">' + App.money(fund) + '</div>' +
+        (b.accounts.length ? '<div class="acc-line">' + S.accountsAll().map(function (a) { return esc(a.name) + ': ' + App.money(S.accountBalances()[a.id] || 0, true); }).join(' · ') + '</div>' : '') +
         '<div class="split"><div><span>مطالبات از واحدها</span><b>' + App.money(debt) + '</b></div><div><span>هزینه‌های ' + J.MONTHS[J.periodParts(per).jm - 1] + '</span><b>' + App.money(sm.expense) + '</b></div></div></div>';
-      h += '<div class="quick">' +
+      if (!ro) h += '<div class="quick">' +
         '<button data-act="pay"><span class="ic c-success">' + I('hand-coins') + '</span>ثبت پرداخت</button>' +
+        '<button data-act="sms"><span class="ic c-info">' + I('message-square-text') + '</span>از پیامک بانک</button>' +
         '<button data-act="expense"><span class="ic c-danger">' + I('receipt-text') + '</span>ثبت هزینه</button>' +
-        '<button data-act="charge"><span class="ic c-primary">' + I('calculator') + '</span>صدور شارژ</button>' +
-        '<button data-act="notice"><span class="ic c-accent">' + I('megaphone') + '</span>اطلاعیه</button></div>';
+        '<button data-act="charge"><span class="ic c-primary">' + I('calculator') + '</span>صدور شارژ</button></div>';
+      h += App.setupCard ? App.setupCard() : '';
 
       if (!b.units.length) {
         h += '<div class="card" style="margin-top:16px">' + emptyState('building-2', 'واحدهای ساختمان را تعریف کنید', 'برای شروع، واحدها و ساکنین را وارد کنید.',
@@ -122,6 +133,25 @@
           '<button class="btn block" style="margin-top:12px" data-act="charge">' + I('calculator', 'sm') + 'صدور شارژ ' + J.MONTHS[J.periodParts(per).jm - 1] + '</button></div>';
       }
 
+      // نیاز به توجه
+      var alerts = [];
+      var lc = S.lateCandidates();
+      if (lc.length && !ro) alerts.push(['timer', 'c-danger', 'جریمه‌ی دیرکرد ' + U.toFa(lc.length) + ' مورد آماده‌ی ثبت', App.moneyText(U.sum(lc, function (c) { return c.fee; })), 'late']);
+      S.planDue().forEach(function (pl) { if (!ro) alerts.push(['layers', 'c-accent', 'قسط ' + U.toFa(S.planNext(pl)) + ' «' + pl.title + '» آماده‌ی صدور', J.periodLabel(S.planNextPeriod(pl)), 'plan:' + pl.id]); });
+      S.billsOpen().forEach(function (x) {
+        if (!x.due) return; var d = J.diffDays(J.today(), x.due);
+        if (d <= 5) alerts.push(['zap', d < 0 ? 'c-danger' : 'c-accent', (x.title || 'قبض') + (d < 0 ? ' — سررسید گذشته' : d === 0 ? ' — سررسید امروز' : ' — ' + U.toFa(d) + ' روز تا سررسید'), App.moneyText(x.amount), 'bills']);
+      });
+      b.warnings.forEach(function (w) {
+        var due = w.due || J.addDays(w.date, 10), u = S.unit(w.unitId);
+        if (u && J.today() > due && J.diffDays(due, J.today()) <= 30 && S.balance(w.unitId) > 0 && S.warningsOf(w.unitId)[0] === w) alerts.push(['mail-warning', 'c-danger', 'مهلت اخطار واحد ' + u.no + ' تمام شده', 'بدهی: ' + App.moneyText(S.balance(w.unitId)), 'unit:' + u.id]);
+      });
+      var jy = J.parse(J.today()).jy;
+      if (S.hasBudget(jy)) { var T = S.budgetTotals(jy); if (T.elapsed > 1 && T.actual > T.pace * 1.15) alerts.push(['chart-pie', 'c-accent', 'هزینه‌ها از بودجه جلوتر است', App.moneyText(T.actual) + ' در برابر ' + App.moneyText(T.pace), 'budget']); }
+      if (alerts.length) h += '<div class="section-title"><h2>نیاز به توجه</h2></div><div class="list">' + alerts.slice(0, 6).map(function (a) {
+        return '<button class="item" data-act="alert" data-id="' + esc(a[4]) + '"><span class="ic-soft ' + a[1] + '">' + I(a[0], 'sm') + '</span><span class="grow"><span class="t">' + esc(a[2]) + '</span><br><span class="s">' + esc(a[3]) + '</span></span>' + I('chevron-left', 'sm') + '</button>';
+      }).join('') + '</div>';
+
       // سررسیدها
       var due = S.dueTasks(7);
       if (due.length) {
@@ -129,7 +159,7 @@
           due.slice(0, 4).map(function (t) {
             var d = J.diffDays(J.today(), t.due);
             return '<div class="item"><span class="ic-soft ' + (d < 0 ? 'c-danger' : 'c-accent') + '">' + I('clock', 'sm') + '</span><span class="grow"><span class="t">' + esc(t.title) + '</span><br><span class="s ' + (d < 0 ? 'neg' : '') + '">' +
-              (d < 0 ? (-d) + ' روز گذشته' : J.relative(t.due)) + '</span></span><button class="btn sm soft" data-act="taskdone" data-id="' + t.id + '">' + I('check', 'xs') + 'انجام شد</button></div>';
+              (d < 0 ? (-d) + ' روز گذشته' : J.relative(t.due)) + '</span></span>' + (ro ? '' : '<button class="btn sm soft" data-act="taskdone" data-id="' + t.id + '">' + I('check', 'xs') + 'انجام شد</button>') + '</div>';
           }).join('') + '</div>';
       }
 
@@ -140,7 +170,7 @@
         h += '<div class="list">' + debtors.slice(0, 5).map(function (d) {
           var oc = S.occupant(d.unit);
           return '<div class="item"><span class="unit-badge debt">' + esc(d.unit.no) + '</span><button class="grow" data-act="unit" data-id="' + d.unit.id + '" style="border:0;background:none;text-align:right;padding:0"><span class="t">' + esc(oc.name || S.unitTitle(d.unit)) +
-            '</span><br><span class="s neg bold">' + App.money(d.amount) + '</span></button><button class="icon-btn" data-act="remind" data-id="' + d.unit.id + '" aria-label="یادآوری">' + I('message-square-text', 'sm') + '</button></div>';
+            '</span><br><span class="s neg bold">' + App.money(d.amount) + '</span></button>' + (ro ? '' : '<button class="icon-btn" data-act="remind" data-id="' + d.unit.id + '" aria-label="یادآوری">' + I('message-square-text', 'sm') + '</button>') + '</div>';
         }).join('') + '</div>';
       } else h += '<div class="card center muted small" style="padding:18px">' + I('circle-check', 'sm') + ' همه‌ی واحدها تسویه هستند</div>';
 
@@ -148,7 +178,7 @@
       h += '<div class="section-title"><h2>ورودی و خروجی صندوق</h2><button class="link" data-act="go" data-id="reports">گزارش‌ها</button></div><div class="card">' + bars(S.monthly(6)) + '</div>';
 
       // آخرین تراکنش‌ها
-      var recent = S.txSorted(function (t) { return t.type !== 'charge'; }).slice(0, 5);
+      var recent = S.txSorted(function (t) { return t.type !== 'charge' && t.type !== 'credit'; }).slice(0, 5);
       h += '<div class="section-title"><h2>آخرین تراکنش‌ها</h2>' + (recent.length ? '<button class="link" data-act="go" data-id="finance">همه</button>' : '') + '</div>';
       h += recent.length ? txList(recent) : '<div class="card center muted small" style="padding:18px">هنوز تراکنشی ثبت نشده است</div>';
       return h;
@@ -159,7 +189,18 @@
       h.expense = function () { App.forms.expense({}); };
       h.charge = function () { App.go('charge'); };
       h.notice = function () { App.forms.notice(null); };
+      h.sms = function () { App.go('smsmatch'); };
+      h.priv = function () {
+        var st = S.data.settings; st.privacy = !st.privacy; S.save(); App.applyPrivacy(); App.refresh();
+        App.toast(st.privacy ? 'مبالغ پنهان شد؛ برای دیدن، روی هر مبلغ بزنید' : 'مبالغ نمایش داده می‌شود');
+      };
       h.bulk = function () { App.forms.bulkUnits(); };
+      h.alert = function (el, id) {
+        var p = id.split(':');
+        if (p[0] === 'plan') App.go('plan', { id: p[1] }); else if (p[0] === 'unit') App.go('unit', { id: p[1] }); else App.go(p[0]);
+      };
+      h.setup = function (el, i) { App.setupSteps()[+i].run(); };
+      h.hidesetup = function () { var st = S.data.settings; st.hideSetup = st.hideSetup || {}; st.hideSetup[S.b.id] = true; S.commit(); App.refresh(); };
       h.batch = function (el, id) { App.go('batch', { id: id }); };
       h.unit = function (el, id) { App.go('unit', { id: id }); };
       h.remind = function (el, id) { App.forms.remind(id); };
@@ -205,7 +246,7 @@
           if (f === 'tenant' && u.status !== 'tenant') return false;
           if (f === 'empty' && u.status !== 'empty') return false;
           if (q) {
-            var hay = [u.no, u.owner.name, u.owner.phone, u.tenant.name, u.tenant.phone, u.note].join(' ');
+            var hay = [u.no, u.owner.name, u.owner.phone, u.tenant.name, u.tenant.phone, u.note, u.plate, u.parkingNo].join(' ');
             if (hay.indexOf(q) < 0) return false;
           }
           return true;
@@ -237,12 +278,19 @@
         title: S.unitTitle(u), sub: S.occupant(u).role,
         actions: [
           { id: 'edit', icon: 'pencil', label: 'ویرایش', run: function () { App.forms.unit(u.id); } },
-          { id: 'more', icon: 'ellipsis-vertical', label: 'بیشتر', run: function () {
-            App.menu(S.unitTitle(u), [
+          { id: 'more', icon: 'ellipsis-vertical', label: 'بیشتر', ro: true, run: function () {
+            var ro = App.ro(), bal = S.balance(u.id);
+            var items = [
               { icon: 'file-text', label: 'صورتحساب واحد (چاپ / PDF)', run: function () { App.print.statement(u.id); } },
-              { icon: 'share-2', label: 'اشتراک صورتحساب به‌صورت متن', run: function () { App.shareText(App.print.statementText(u.id)); } },
-              { icon: 'trash-2', label: 'حذف واحد', danger: true, run: function () { App.forms.deleteUnit(u.id); } }
-            ]);
+              { icon: 'share-2', label: 'اشتراک صورتحساب به‌صورت متن', run: function () { App.shareText(App.print.statementText(u.id)); } }
+            ];
+            if (bal <= 0) items.push({ icon: 'badge-check', label: 'مفاصاحساب (گواهی تسویه)', run: function () { App.forms.settlement(u.id); } });
+            if (!ro) {
+              items.push({ icon: 'badge-percent', label: 'بستانکاری یا تخفیف', run: function () { App.forms.charge({ unitId: u.id, credit: true }); } });
+              if (bal > 0) items.push({ icon: 'mail-warning', label: 'اخطار کتبی پرداخت', run: function () { App.forms.warning(u.id); } });
+              items.push({ icon: 'trash-2', label: 'حذف واحد', danger: true, run: function () { App.forms.deleteUnit(u.id); } });
+            }
+            App.menu(S.unitTitle(u), items);
           } }
         ]
       };
@@ -258,7 +306,12 @@
       if (u.status === 'tenant' && r.owner !== 0) {
         h += '<div class="row small" style="margin-top:10px;gap:16px"><span class="muted">سهم ساکن: <b>' + App.money(r.resident) + '</b></span><span class="muted">سهم مالک: <b>' + App.money(r.owner) + '</b></span></div>';
       }
-      h += '<div class="actions-grid"><button data-act="pay">' + I('hand-coins') + 'پرداخت</button><button data-act="debit">' + I('receipt-text') + 'ثبت بدهی</button>' +
+      var A = S.aging().units[u.id], oldest = A ? (A[3] ? 3 : A[2] ? 2 : A[1] ? 1 : A[0] ? 0 : -1) : -1;
+      if (b > 0 && oldest > 0) h += '<div class="small" style="margin-top:6px"><span class="age a' + oldest + '">' + ['', 'بدهی ۳۱ تا ۶۰ روزه', 'بدهی ۶۱ تا ۹۰ روزه', 'بدهی بیش از ۹۰ روزه'][oldest] + '</span></div>';
+      var lastW = S.warningsOf(u.id)[0];
+      if (lastW && b > 0) h += '<div class="small muted" style="margin-top:6px">' + I('mail-warning', 'xs') + ' اخطار ' + (lastW.kind === 'final' ? 'نهایی' : 'اول') + ': ' + esc(J.label(lastW.date)) + (J.today() > (lastW.due || J.addDays(lastW.date, 10)) ? ' — <b class="neg">مهلت تمام شده</b>' : '') + '</div>';
+      h += App.ro() ? '<div class="actions-grid"><button data-act="stmt">' + I('file-text') + 'صورتحساب</button></div></div>' :
+        '<div class="actions-grid"><button data-act="pay">' + I('hand-coins') + 'پرداخت</button><button data-act="debit">' + I('receipt-text') + 'ثبت بدهی</button>' +
         '<button data-act="remind">' + I('message-square-text') + 'یادآوری</button><button data-act="stmt">' + I('file-text') + 'صورتحساب</button></div></div>';
 
       // افراد
@@ -276,20 +329,22 @@
         (u.floor !== '' ? '<dt>طبقه</dt><dd>' + esc(u.floor) + '</dd>' : '') +
         '<dt>متراژ</dt><dd>' + (u.area ? u.area + ' متر مربع' : '—') + '</dd><dt>تعداد نفرات</dt><dd>' + u.persons + ' نفر</dd><dt>پارکینگ</dt><dd>' + u.parking + '</dd>' +
         '<dt>وضعیت</dt><dd>' + (u.status === 'tenant' ? 'مستأجر' : u.status === 'empty' ? 'خالی' : 'مالک‌نشین') + '</dd>' +
+        (u.parkingNo ? '<dt>شماره‌ی پارکینگ</dt><dd>' + esc(u.parkingNo) + '</dd>' : '') + (u.storageNo ? '<dt>انباری</dt><dd>' + esc(u.storageNo) + '</dd>' : '') +
+        (u.plate ? '<dt>پلاک خودرو</dt><dd>' + esc(u.plate) + '</dd>' : '') +
         (u.opening ? '<dt>مانده‌ی اول دوره</dt><dd>' + App.money(Math.abs(u.opening)) + (u.opening > 0 ? ' بدهکار' : ' بستانکار') + '</dd>' : '') +
+        (u.code ? '<dt>کد واحد</dt><dd>' + U.toFa(u.code) + ' <span class="tiny muted">(سه رقم آخر مبلغ شارژ)</span></dd>' : '') +
         '</dl>' + (u.note ? '<div class="small muted" style="margin-top:10px;white-space:pre-wrap">' + esc(u.note) + '</div>' : '') + '</div>';
+      if (u.history && u.history.length) h += '<details class="card flat"><summary class="small muted">' + I('history', 'xs') + ' سابقه‌ی ساکنین (' + U.toFa(u.history.length) + ')</summary><div class="small" style="margin-top:8px;line-height:2">' +
+        u.history.map(function (x) { return esc(x.role) + ': ' + esc(x.name) + (x.phone ? ' <span class="ltr muted">' + esc(x.phone) + '</span>' : '') + ' <span class="muted">— تا ' + esc(J.label(x.to)) + '</span>'; }).join('<br>') + '</div></details>';
 
       // گردش حساب
-      var txs = S.b.tx.filter(function (t) { return t.unitId === u.id && (t.type === 'charge' || t.type === 'payment'); })
-        .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : (x.createdAt || 0) - (y.createdAt || 0); });
-      var run = u.opening || 0, rows = [];
-      txs.forEach(function (t) { run += t.type === 'charge' ? t.amount : -t.amount; rows.push({ t: t, run: run }); });
+      var L = S.ledger(u.id), rows = L.rows.slice(), txs = rows;
       h += '<div class="section-title"><h2>گردش حساب</h2><span class="small muted">' + txs.length + ' مورد</span></div>';
       if (!rows.length) h += '<div class="card center muted small" style="padding:18px">هنوز شارژ یا پرداختی برای این واحد ثبت نشده</div>';
       else h += '<div class="list">' + rows.reverse().map(function (x) {
-        var t = x.t, pay = t.type === 'payment';
-        return '<button class="item" data-act="tx" data-id="' + t.id + '">' + (pay ? '<span class="ic-soft c-success">' + I('arrow-down-left', 'sm') + '</span>' : '<span class="ic-soft c-danger">' + I('arrow-up-right', 'sm') + '</span>') +
-          '<span class="grow"><span class="t ellipsis" style="display:block">' + esc(pay ? 'پرداخت' + (t.method ? ' (' + (S.METHODS[t.method] || '') + ')' : '') : t.title || 'بدهی') + (t.payer === 'owner' ? ' <span class="chip">مالک</span>' : '') +
+        var t = x.t, pay = t.type !== 'charge', cr = t.type === 'credit';
+        return '<button class="item" data-act="tx" data-id="' + t.id + '">' + (cr ? '<span class="ic-soft c-info">' + I('badge-percent', 'sm') + '</span>' : pay ? '<span class="ic-soft c-success">' + I('arrow-down-left', 'sm') + '</span>' : '<span class="ic-soft c-danger">' + I(t.kind === 'late' ? 'timer' : 'arrow-up-right', 'sm') + '</span>') +
+          '<span class="grow"><span class="t ellipsis" style="display:block">' + esc(cr ? (t.title || 'بستانکاری') : pay ? 'پرداخت' + (t.method ? ' (' + (S.METHODS[t.method] || '') + ')' : '') : t.title || 'بدهی') + (t.payer === 'owner' ? ' <span class="chip">مالک</span>' : '') +
           '</span><span class="s">' + J.label(t.date) + '</span></span><span class="amt ' + (pay ? 'pos' : 'neg') + '">' + (pay ? '−' : '+') + App.money(t.amount) + '<br><span class="s">مانده: ' + App.money(x.run, true) + '</span></span></button>';
       }).join('') + '</div>';
       return h;
@@ -318,7 +373,8 @@
     def: function () {
       return {
         tab: 'finance', title: 'امور مالی', sub: 'دریافت‌ها، هزینه‌ها و شارژها',
-        fab: { icon: 'plus', label: 'ثبت', run: App.forms.addMenu }
+        actions: [{ id: 'search', icon: 'search', label: 'جست‌وجو', ro: true, run: function () { App.go('search'); } }],
+        fab: { icon: 'plus', label: 'ثبت', run: function () { App.forms.addMenu(); } }
       };
     },
     render: function () {
@@ -329,29 +385,29 @@
         '<div class="stat"><div class="l">دریافتی</div><div class="v pos" style="font-size:15px">' + App.moneyShort(sm.payments + sm.income) + '</div></div>' +
         '<div class="stat"><div class="l">هزینه</div><div class="v neg" style="font-size:15px">' + App.moneyShort(sm.expense) + '</div></div>' +
         '<div class="stat"><div class="l">شارژ صادره</div><div class="v" style="font-size:15px">' + App.moneyShort(sm.charged) + '</div></div></div>';
-      h += '<div class="filters">' + [['all', 'همه'], ['payment', 'پرداخت‌ها'], ['expense', 'هزینه‌ها'], ['charge', 'شارژها'], ['income', 'درآمدها']].map(function (x) {
+      h += '<div class="filters">' + [['all', 'همه'], ['payment', 'پرداخت‌ها'], ['expense', 'هزینه‌ها'], ['charge', 'شارژها'], ['income', 'درآمدها']].concat(S.b.accounts.length ? [['transfer', 'انتقال‌ها']] : []).map(function (x) {
         return '<button data-act="filter" data-id="' + x[0] + '" class="' + (f === x[0] ? 'on' : '') + '">' + x[1] + '</button>';
       }).join('') + '</div>';
 
       if (f === 'charge') {
         var alloc = S.allocation();
         var batches = S.batchesSorted().filter(function (x) { return x.period === per || J.period(x.date) === per; });
-        var singles = S.txSorted(function (t) { return t.type === 'charge' && !t.batchId && S.inRange(t, rg.from, rg.to); });
-        if (!batches.length && !singles.length) return h + emptyState('receipt-text', 'شارژی در این ماه صادر نشده', '', '<button class="btn" data-act="wizard">' + I('calculator', 'sm') + 'صدور شارژ ماهانه</button>');
+        var singles = S.txSorted(function (t) { return (t.type === 'charge' || t.type === 'credit') && !t.batchId && S.inRange(t, rg.from, rg.to); });
+        if (!batches.length && !singles.length) return h + emptyState('receipt-text', 'شارژی در این ماه صادر نشده', '', App.ro() ? '' : '<button class="btn" data-act="wizard">' + I('calculator', 'sm') + 'صدور شارژ ماهانه</button>');
         if (batches.length) h += '<div class="list">' + batches.map(function (bt) {
-          var st = S.batchStats(bt, null, alloc);
-          return '<button class="item" data-act="batch" data-id="' + bt.id + '"><span class="ic-soft ' + (bt.kind === 'monthly' ? 'c-primary' : 'c-accent') + '">' + I(bt.kind === 'monthly' ? 'calculator' : 'split', 'sm') + '</span><span class="grow"><span class="t">' + esc(bt.title) +
+          var st = S.batchStats(bt, null, alloc), icn = { monthly: 'calculator', split: 'split', plan: 'layers', settle: 'scale' }[bt.kind] || 'calculator';
+          return '<button class="item" data-act="batch" data-id="' + bt.id + '"><span class="ic-soft ' + (bt.kind === 'monthly' ? 'c-primary' : 'c-accent') + '">' + I(icn, 'sm') + '</span><span class="grow"><span class="t">' + esc(bt.title) +
             '</span><br><span class="s">' + st.units + ' واحد، ' + J.short(bt.date) + '</span><div class="progress" style="margin-top:6px;height:6px"><i style="width:' + st.percent + '%"></i></div></span><span class="amt">' + App.money(st.total) + '<br><span class="s">' + st.percent + '٪ وصول</span></span></button>';
         }).join('') + '</div>';
-        if (singles.length) h += '<div class="group-h">بدهی‌های تکی</div>' + txList(singles);
+        if (singles.length) h += '<div class="group-h">بدهی‌ها و بستانکاری‌های تکی</div>' + txList(singles);
         return h;
       }
       var list = S.txSorted(function (t) {
         if (!S.inRange(t, rg.from, rg.to)) return false;
-        if (f === 'all') return t.type !== 'charge';
+        if (f === 'all') return t.type !== 'charge' && t.type !== 'credit';
         return t.type === f;
       });
-      if (!list.length) return h + emptyState('wallet', 'تراکنشی در این ماه نیست', 'با دکمه‌ی «ثبت» پرداخت یا هزینه‌ی جدید ثبت کنید.');
+      if (!list.length) return h + emptyState('wallet', 'تراکنشی در این ماه نیست', App.ro() ? '' : 'با دکمه‌ی «ثبت» پرداخت یا هزینه‌ی جدید ثبت کنید.');
       return h + txList(list, true);
     },
     handlers: function () {
@@ -377,14 +433,15 @@
             { icon: 'printer', label: 'چاپ / PDF فهرست شارژ', run: function () { App.print.batch(bt.id); } },
             { icon: 'share-2', label: 'اشتراک متنی', run: function () { App.shareText(App.print.batchText(bt.id)); } },
             { icon: 'trash-2', label: 'حذف این صدور شارژ', sub: 'شارژهای همه‌ی واحدها حذف می‌شود', danger: true, run: function () {
-              App.confirm('حذف صدور شارژ', 'شارژ «' + bt.title + '» از حساب همه‌ی واحدها حذف می‌شود. پرداخت‌های ثبت‌شده باقی می‌مانند.', 'حذف', true).then(function (ok) {
+              if (!App.guard()) return;
+              App.confirm('حذف صدور شارژ', 'شارژ «' + bt.title + '» از حساب همه‌ی واحدها حذف می‌شود' + (S.b.tx.some(function (t) { return t.late && t.late.b === bt.id; }) ? ' (جریمه‌های دیرکرد آن هم حذف می‌شود)' : '') + '. پرداخت‌های ثبت‌شده باقی می‌مانند.', 'حذف', true).then(function (ok) {
                 if (!ok) return;
                 App.back();
-                App.undoable('صدور شارژ حذف شد', function () { S.removeBatch(bt.id); });
+                App.undoable('صدور شارژ حذف شد', function () { S.log('حذف «' + bt.title + '»'); S.removeBatch(bt.id); });
               });
             } }
-          ]);
-        } }] : []
+          ].filter(function (x) { return !App.ro() || x.icon !== 'trash-2'; }));
+        }, ro: true }] : []
       };
     },
     render: function (p) {
@@ -394,11 +451,12 @@
       var rows = S.b.tx.filter(function (t) { return t.batchId === bt.id && t.type === 'charge'; }).map(function (t) { return { t: t, u: S.unit(t.unitId), paid: alloc[t.id] || 0 }; })
         .sort(function (a, b) { return (parseFloat(U.toLatin(a.u ? a.u.no : 0)) || 0) - (parseFloat(U.toLatin(b.u ? b.u.no : 0)) || 0); });
       var unpaid = rows.filter(function (r) { return r.paid < r.t.amount; });
-      var h = '<div class="card"><div class="row between"><span class="muted small">مبلغ کل</span><span class="chip ' + (bt.kind === 'monthly' ? 'primary' : 'accent') + '">' + (bt.kind === 'monthly' ? 'شارژ ماهانه' : 'سرشکن هزینه') + '</span></div>' +
+      var kindName = { monthly: 'شارژ ماهانه', split: 'سرشکن هزینه', plan: 'قسط فوق‌العاده', settle: 'تسویه‌ی سال' }[bt.kind] || 'شارژ';
+      var h = '<div class="card"><div class="row between"><span class="muted small">مبلغ کل' + (bt.due ? ' — مهلت پرداخت ' + esc(J.label(bt.due)) : '') + '</span><span class="chip ' + (bt.kind === 'monthly' ? 'primary' : 'accent') + '">' + kindName + '</span></div>' +
         '<div class="bold" style="font-size:24px">' + App.money(st.total) + '</div><div class="progress" style="margin:12px 0 8px"><i style="width:' + st.percent + '%"></i></div>' +
         '<div class="row between small"><span class="muted">وصول: <b class="pos">' + App.money(st.paid) + '</b>، ' + st.percent + '٪</span><span class="muted">مانده: <b class="neg">' + App.money(st.total - st.paid) + '</b></span></div>' +
         (bt.payer === 'owner' ? '<div class="small muted" style="margin-top:8px">' + I('info', 'xs') + ' پرداخت این شارژ بر عهده‌ی مالکین است.</div>' : '') +
-        (unpaid.length ? '<button class="btn block soft" style="margin-top:14px" data-act="remindall">' + I('send', 'sm') + 'یادآوری به ' + unpaid.length + ' واحد پرداخت‌نکرده</button>' : '') + '</div>';
+        (unpaid.length && !App.ro() ? '<button class="btn block soft" style="margin-top:14px" data-act="remindall">' + I('send', 'sm') + 'یادآوری به ' + unpaid.length + ' واحد پرداخت‌نکرده</button>' : '') + '</div>';
       h += '<div class="section-title"><h2>واحدها</h2><span class="small muted">' + st.fullyPaid + ' از ' + st.units + ' تسویه</span></div><div class="list">' + rows.map(function (r) {
         var u = r.u, oc = u ? S.occupant(u) : { name: '' }, full = r.paid >= r.t.amount, part = r.paid > 0 && !full;
         return '<button class="item" data-act="unit" data-id="' + (u ? u.id : '') + '"><span class="unit-badge ' + (full ? '' : 'debt') + '">' + esc(u ? u.no : '?') + '</span><span class="grow"><span class="t">' + esc(oc.name || (u ? S.unitTitle(u) : 'واحد حذف‌شده')) +
@@ -456,6 +514,12 @@
         '<button class="item" data-act="csv"><span class="ic-soft c-success">' + I('file-spreadsheet', 'sm') + '</span><span class="grow"><span class="t">خروجی اکسل (CSV)</span><br><span class="s">همه‌ی تراکنش‌های این دوره</span></span>' + I('chevron-left', 'sm') + '</button>' +
         '<button class="item" data-act="debtors"><span class="ic-soft c-danger">' + I('users', 'sm') + '</span><span class="grow"><span class="t">فهرست بدهکاران</span><br><span class="s">' + App.money(S.totalDebt(), false) + ' مطالبات</span></span>' + I('chevron-left', 'sm') + '</button>' +
         '<button class="item" data-act="balances"><span class="ic-soft c-accent">' + I('list-checks', 'sm') + '</span><span class="grow"><span class="t">مانده‌حساب همه‌ی واحدها (چاپ)</span><br><span class="s">جدول کامل بدهی و بستانکاری</span></span>' + I('chevron-left', 'sm') + '</button></div>';
+      h += '<div class="section-title"><h2>گزارش‌های ویژه</h2></div><div class="list">' +
+        '<button class="item" data-act="img"><span class="ic-soft c-primary">' + I('image', 'sm') + '</span><span class="grow"><span class="t">تصویر خلاصه‌ی گزارش</span><br><span class="s">یک عکس شکیل برای گروه ساختمان</span></span>' + I('chevron-left', 'sm') + '</button>' +
+        '<button class="item" data-act="go" data-id="transparency"><span class="ic-soft c-success">' + I('receipt', 'sm') + '</span><span class="grow"><span class="t">گزارش شفافیت با عکس فاکتورها</span><br><span class="s">هر هزینه همراه با مستندش</span></span>' + I('chevron-left', 'sm') + '</button>' +
+        '<button class="item" data-act="go" data-id="aging"><span class="ic-soft c-danger">' + I('hourglass', 'sm') + '</span><span class="grow"><span class="t">سن بدهی</span><br><span class="s">قدمت مطالبات هر واحد</span></span>' + I('chevron-left', 'sm') + '</button>' +
+        '<button class="item" data-act="go" data-id="budget"><span class="ic-soft c-accent">' + I('chart-pie', 'sm') + '</span><span class="grow"><span class="t">بودجه و عملکرد</span><br><span class="s">مقایسه‌ی هزینه‌ها با برنامه‌ی سال</span></span>' + I('chevron-left', 'sm') + '</button>' +
+        '<button class="item" data-act="go" data-id="log"><span class="ic-soft c-muted">' + I('history', 'sm') + '</span><span class="grow"><span class="t">گزارش فعالیت‌ها</span><br><span class="s">چه کسی، چه زمانی، چه چیزی ثبت شد</span></span>' + I('chevron-left', 'sm') + '</button></div>';
       return h;
     },
     handlers: function () {
@@ -481,7 +545,9 @@
         share: function () { var r = range(); App.shareText(App.print.reportText(r.from, r.to, r.label)); },
         csv: function () { var r = range(); App.print.csv(r.from, r.to, r.label); },
         debtors: function () { App.go('debtors'); },
-        balances: function () { App.print.balances(); }
+        balances: function () { App.print.balances(); },
+        img: function () { var r = range(); App.print.shareReportImage(r.from, r.to, r.label); },
+        go: function (el, id) { App.go(id); }
       };
     }
   };
@@ -491,17 +557,19 @@
     def: function () {
       return {
         title: 'بدهکاران', sub: 'جمع: ' + App.moneyText(S.totalDebt()),
-        actions: [{ id: 'print', icon: 'printer', run: function () { App.print.debtors(); } }, { id: 'share', icon: 'share-2', run: function () { App.shareText(App.print.debtorsText()); } }]
+        actions: [{ id: 'aging', icon: 'hourglass', label: 'سن بدهی', ro: true, run: function () { App.go('aging'); } }, { id: 'print', icon: 'printer', ro: true, run: function () { App.print.debtors(); } }, { id: 'share', icon: 'share-2', ro: true, run: function () { App.shareText(App.print.debtorsText()); } }]
       };
     },
     render: function () {
       var d = S.debtors();
       if (!d.length) return emptyState('circle-check', 'بدهکاری وجود ندارد', 'همه‌ی واحدها حساب خود را تسویه کرده‌اند.');
+      var A = S.aging().units;
       return '<div class="total-bar" style="background:var(--danger-soft);color:var(--danger)"><span>' + d.length + ' واحد بدهکار</span><span>' + App.money(S.totalDebt()) + '</span></div>' +
-        '<button class="btn block soft" style="margin-bottom:14px" data-act="all">' + I('send', 'sm') + 'ارسال یادآوری به همه</button><div class="list">' + d.map(function (x) {
+        (App.ro() ? '' : '<button class="btn block soft" style="margin-bottom:14px" data-act="all">' + I('send', 'sm') + 'ارسال یادآوری به همه</button>') + '<div class="list">' + d.map(function (x) {
+          var a = A[x.unit.id] || [0, 0, 0, 0], old = a[3] ? 3 : a[2] ? 2 : a[1] ? 1 : 0;
           var oc = S.occupant(x.unit);
           return '<div class="item"><span class="unit-badge debt">' + esc(x.unit.no) + '</span><button class="grow" data-act="unit" data-id="' + x.unit.id + '" style="border:0;background:none;text-align:right;padding:0"><span class="t">' + esc(oc.name || S.unitTitle(x.unit)) + '</span><br><span class="s">' + esc(oc.role) +
-            (oc.phone ? '، <span class="ltr">' + esc(oc.phone) + '</span>' : '') + '</span></button><span class="amt neg">' + App.money(x.amount) + '</span><button class="icon-btn" data-act="remind" data-id="' + x.unit.id + '">' + I('message-square-text', 'sm') + '</button></div>';
+            (oc.phone ? '، <span class="ltr">' + esc(oc.phone) + '</span>' : '') + (old ? ' <span class="age a' + old + '">' + ['', '+۳۰ روز', '+۶۰ روز', '+۹۰ روز'][old] + '</span>' : '') + '</span></button><span class="amt neg">' + App.money(x.amount) + '</span>' + (App.ro() ? '' : '<button class="icon-btn" data-act="remind" data-id="' + x.unit.id + '">' + I('message-square-text', 'sm') + '</button>') + '</div>';
         }).join('') + '</div>';
     },
     handlers: function () {
@@ -515,25 +583,39 @@
 
   /* ================= بیشتر ================= */
   V.more = {
-    def: function () { return { tab: 'more', title: 'بیشتر' }; },
+    def: function () { return { tab: 'more', title: 'بیشتر', noBanner: false }; },
     render: function () {
-      function it(act, icon, cls, t, s) {
-        return '<button class="item" data-act="go" data-id="' + act + '"><span class="ic-soft ' + cls + '">' + I(icon, 'sm') + '</span><span class="grow"><span class="t">' + t + '</span>' + (s ? '<br><span class="s">' + s + '</span>' : '') + '</span>' + I('chevron-left', 'sm') + '</button>';
+      function it(act, icon, cls, t, sub, badge) {
+        return '<button class="item" data-act="go" data-id="' + act + '"><span class="ic-soft ' + cls + '">' + I(icon, 'sm') + '</span><span class="grow"><span class="t">' + t + '</span>' + (badge ? ' <span class="chip danger">' + badge + '</span>' : '') +
+          (sub ? '<br><span class="s">' + sub + '</span>' : '') + '</span>' + I('chevron-left', 'sm') + '</button>';
       }
-      var b = S.b, due = S.dueTasks(7).length;
-      return '<div class="list">' +
-        it('notices', 'megaphone', 'c-accent', 'اطلاعیه‌ها', b.notices.length ? b.notices.length + ' اطلاعیه' : 'نوشتن و ارسال اطلاعیه به ساکنین') +
-        it('tasks', 'list-todo', 'c-primary', 'سررسیدها و کارها', due ? due + ' مورد نزدیک یا گذشته' : 'بیمه، سرویس‌ها، بازدیدهای دوره‌ای') +
-        it('contacts', 'contact', 'c-info', 'دفترچه تلفن', 'شماره‌های ضروری ساختمان') + '</div>' +
-        '<div class="list" style="margin-top:14px">' +
-        it('buildings', 'building-2', 'c-muted', 'مدیریت ساختمان‌ها', S.data.buildings.length + ' ساختمان') +
-        it('settings', 'settings', 'c-muted', 'تنظیمات', 'اطلاعات ساختمان، شارژ، ظاهر، رمز') +
-        it('backup', 'database', 'c-muted', 'پشتیبان‌گیری و بازیابی', 'ذخیره‌ی امن اطلاعات') + '</div>' +
-        '<div class="list" style="margin-top:14px">' +
+      var b = S.b, due = S.dueTasks(7).length, lc = S.lateCandidates().length, bills = S.billsOpen().length, pd = S.planDue().length, ro = App.ro();
+      return '<div class="group-h">ابزارهای مالی</div><div class="list">' +
+        (ro ? '' : it('smsmatch', 'message-square-text', 'c-success', 'ثبت از پیامک بانک', 'تشخیص خودکار واریزی‌ها و واحد پرداخت‌کننده')) +
+        it('late', 'timer', 'c-danger', 'جریمه‌ی دیرکرد', b.late.on ? (lc ? U.toFa(lc) + ' مورد آماده‌ی ثبت' : 'فعال') : 'غیرفعال', lc && !ro ? U.toFa(lc) : '') +
+        it('plans', 'layers', 'c-accent', 'شارژ فوق‌العاده و اقساط', b.plans.length ? U.toFa(b.plans.length) + ' طرح' + (pd ? '، ' + U.toFa(pd) + ' قسط آماده‌ی صدور' : '') : 'هزینه‌های بزرگ در چند قسط', pd && !ro ? U.toFa(pd) : '') +
+        it('budget', 'chart-pie', 'c-primary', 'بودجه‌ی سالانه', S.hasBudget(J.parse(J.today()).jy) ? 'مقایسه با هزینه‌های واقعی' : 'برنامه‌ریزی هزینه‌ها و شارژ منصفانه') +
+        it('bills', 'zap', 'c-accent', 'قبوض مشاع', bills ? U.toFa(bills) + ' قبض پرداخت‌نشده' : 'آب، برق، گاز با شناسه‌ی قبض', bills ? U.toFa(bills) : '') +
+        it('accounts', 'wallet', 'c-info', 'حساب‌ها و صندوق‌ها', b.accounts.length ? U.toFa(b.accounts.length + 1) + ' حساب' : 'صندوق نقدی، حساب دوم') +
+        it('paylink', 'qr-code', 'c-primary', 'پرداخت آسان (کارت، شبا، QR)', 'پوستر تابلو و لینک پرداخت') + '</div>' +
+        '<div class="group-h">ساکنین و مجمع</div><div class="list">' +
+        it('notices', 'megaphone', 'c-accent', 'اطلاعیه‌ها', b.notices.length ? U.toFa(b.notices.length) + ' اطلاعیه' : 'نوشتن و ارسال اطلاعیه به ساکنین') +
+        it('polls', 'vote', 'c-primary', 'نظرسنجی', b.polls.length ? U.toFa(b.polls.length) + ' نظرسنجی' : 'رأی‌گیری بر اساس واحد یا متراژ') +
+        it('meetings', 'users', 'c-info', 'مجمع عمومی و صورتجلسه', 'حضور و غیاب و صورتجلسه‌ی آماده‌ی امضا') +
+        it('docs', 'folder-open', 'c-muted', 'اسناد و نامه‌ها', 'مفاصاحساب، اخطار، مقررات داخلی') + '</div>' +
+        '<div class="group-h">مدیریت</div><div class="list">' +
+        it('tasks', 'list-todo', 'c-primary', 'سررسیدها و کارها', due ? U.toFa(due) + ' مورد نزدیک یا گذشته' : 'بیمه، سرویس‌ها، بازدیدهای دوره‌ای', due ? U.toFa(due) : '') +
+        it('contacts', 'contact', 'c-info', 'دفترچه تلفن', 'شماره‌های ضروری ساختمان') +
+        (ro ? '' : it('snapshot', 'eye', 'c-accent', 'نسخه‌ی هیئت مدیره و بازرس', 'ارسال نسخه‌ی فقط‌خواندنی حساب‌ها')) +
+        it('log', 'history', 'c-muted', 'گزارش فعالیت‌ها', 'سابقه‌ی ثبت‌ها و تغییرات') + '</div>' +
+        '<div class="group-h">برنامه</div><div class="list">' +
+        it('buildings', 'building-2', 'c-muted', 'ساختمان‌ها', U.toFa(S.data.buildings.length) + ' ساختمان') +
+        it('settings', 'settings', 'c-muted', 'تنظیمات', 'حساب، شارژ، ظاهر، رمز، یادآورها') +
+        it('backup', 'database', 'c-muted', 'پشتیبان‌گیری و بازیابی', S.data.settings.lastBackup ? 'آخرین پشتیبان: ' + J.label(S.data.settings.lastBackup) : 'هنوز پشتیبان نگرفته‌اید') +
         it('help', 'circle-help', 'c-muted', 'راهنمای استفاده', '') +
-        it('about', 'info', 'c-muted', 'درباره‌ی سرایار', 'نسخه‌ی ' + App.version) + '</div>';
+        it('about', 'info', 'c-muted', 'درباره‌ی سرایار', 'نسخه‌ی ' + U.toFa(App.version)) + '</div>';
     },
-    handlers: function () { return { go: function (el, id) { App.go(id); } }; }
+    handlers: function () { return { go: function (el, id) { if (id === 'snapshot') App.forms.shareSnapshot(); else App.go(id); } }; }
   };
 
   /* ================= اطلاعیه‌ها ================= */
@@ -605,46 +687,58 @@
     }
   };
 
-  /* ================= ساختمان‌ها ================= */
-  V.buildings = {
-    def: function () { return { title: 'ساختمان‌ها', fab: { icon: 'plus', label: 'ساختمان جدید', run: function () { App.forms.building(null); } } }; },
-    render: function () {
-      return '<div class="info-box" style="margin-bottom:14px">' + I('info', 'sm') + '<span>اگر مدیریت چند ساختمان یا مجتمع را بر عهده دارید، هرکدام را جدا تعریف کنید. حساب‌ها کاملاً از هم جدا هستند.</span></div><div class="list">' +
-        S.data.buildings.map(function (b) {
-          var active = b.id === S.b.id;
-          return '<div class="item"><span class="ic-soft ' + (active ? 'c-primary' : 'c-muted') + '">' + I('building-2', 'sm') + '</span><button class="grow" data-act="open" data-id="' + b.id + '" style="border:0;background:none;text-align:right;padding:0"><span class="t">' + esc(b.name) + '</span>' + (active ? ' <span class="chip primary">فعال</span>' : '') +
-            '<br><span class="s">' + b.units.length + ' واحد، موجودی ' + App.moneyText(S.fund(b)) + '</span></button><button class="icon-btn" data-act="edit" data-id="' + b.id + '">' + I('pencil', 'sm') + '</button></div>';
-        }).join('') + '</div>';
-    },
-    handlers: function () {
-      return {
-        open: function (el, id) { S.setActive(id); App.tab('home'); },
-        edit: function (el, id) { App.forms.building(id); }
-      };
-    }
-  };
-
   /* ================= تنظیمات ================= */
   V.settings = {
-    def: function () { return { title: 'تنظیمات' }; },
+    def: function () { return { title: 'تنظیمات', noBanner: true }; },
     render: function () {
-      var b = S.b, st = S.data.settings;
-      function it(act, icon, t, s, cls) {
-        return '<button class="item" data-act="' + act + '"><span class="ic-soft ' + (cls || 'c-muted') + '">' + I(icon, 'sm') + '</span><span class="grow"><span class="t">' + t + '</span>' + (s ? '<br><span class="s">' + esc(s) + '</span>' : '') + '</span>' + I('chevron-left', 'sm') + '</button>';
+      var b = S.b, st = S.data.settings, ro = App.ro();
+      function it(act, icon, t, sub, cls) {
+        return '<button class="item" data-act="' + act + '"><span class="ic-soft ' + (cls || 'c-muted') + '">' + I(icon, 'sm') + '</span><span class="grow"><span class="t">' + t + '</span>' + (sub ? '<br><span class="s">' + esc(sub) + '</span>' : '') + '</span>' + I('chevron-left', 'sm') + '</button>';
       }
-      return '<div class="group-h">ساختمان</div><div class="list">' +
+      function sw(name, icon, t, sub, on, disabled) {
+        return '<label class="item sw-item' + (disabled ? ' disabled' : '') + '"><span class="ic-soft c-muted">' + I(icon, 'sm') + '</span><span class="grow"><span class="t">' + t + '</span>' + (sub ? '<br><span class="s">' + esc(sub) + '</span>' : '') + '</span>' +
+          '<span class="switch"><input type="checkbox" data-sw="' + name + '"' + (on ? ' checked' : '') + (disabled ? ' disabled' : '') + '><i></i></span></label>';
+      }
+      var scaleName = { 0: 'مطابق تنظیمات گوشی', 1: 'معمولی', 1.12: 'بزرگ', 1.25: 'خیلی بزرگ' }[st.fontScale || 0] || 'معمولی';
+      var h = '';
+      if (!ro) h += '<div class="group-h">ساختمان</div><div class="list">' +
         it('building', 'building-2', 'اطلاعات ساختمان و مدیر', b.name) +
-        it('bank', 'credit-card', 'اطلاعات حساب صندوق', b.card ? U.cardFmt(b.card) : 'شماره کارت و شبا برای یادآوری‌ها') +
-        it('charge', 'calculator', 'تنظیمات پیش‌فرض شارژ', 'فرمول محاسبه، واحد خالی، گرد کردن') +
-        it('cats', 'tag', 'دسته‌بندی هزینه‌ها', b.categories.length + ' دسته') +
-        it('tpl', 'message-square-text', 'متن پیامک یادآوری بدهی', 'قابل شخصی‌سازی') + '</div>' +
-        '<div class="group-h">برنامه</div><div class="list">' +
+        it('bank', 'credit-card', 'اطلاعات حساب صندوق', b.card ? U.cardFmt(b.card) + (window.Bank.cardBank(b.card) ? ' — ' + window.Bank.cardBank(b.card) : '') : 'شماره کارت، شبا و لینک پرداخت') +
+        it('charge', 'calculator', 'تنظیمات پیش‌فرض شارژ', 'فرمول، مهلت پرداخت، کد واحد در مبلغ') +
+        it('late', 'timer', 'جریمه‌ی دیرکرد', b.late.on ? 'فعال' : 'غیرفعال') +
+        it('accounts', 'wallet', 'حساب‌ها و صندوق‌ها', b.accounts.length ? U.toFa(b.accounts.length + 1) + ' حساب' : b.mainAccount) +
+        it('cats', 'tag', 'دسته‌بندی هزینه‌ها', U.toFa(b.categories.length) + ' دسته') +
+        it('tpl', 'message-square-text', 'متن پیامک یادآوری بدهی', 'قابل شخصی‌سازی') + '</div>';
+      h += '<div class="group-h">ظاهر و دسترسی</div><div class="list">' +
         it('theme', 'sun-moon', 'ظاهر', st.theme === 'dark' ? 'تیره' : st.theme === 'light' ? 'روشن' : 'مطابق سیستم') +
+        it('scale', 'a-large-small', 'اندازه‌ی متن', scaleName) +
         it('currency', 'coins', 'واحد پول', st.currency === 'rial' ? 'ریال' : 'تومان') +
+        sw('privacy', 'eye-off', 'پنهان کردن مبالغ', 'برای وقتی که دیگران صفحه را می‌بینند؛ با لمس هر مبلغ نمایش داده می‌شود', st.privacy) + '</div>';
+      h += '<div class="group-h">امنیت</div><div class="list">' +
         it('pin', st.pin ? 'lock' : 'lock-open', 'رمز ورود', st.pin ? 'فعال' : 'غیرفعال') +
-        it('backup', 'database', 'پشتیبان‌گیری و بازیابی', '') + '</div>' +
-        '<div class="group-h">خطرناک</div><div class="list">' +
-        it('delb', 'trash-2', 'حذف این ساختمان', 'همه‌ی اطلاعات «' + b.name + '» پاک می‌شود', 'c-danger') + '</div>';
+        (App.bioSupported() ? sw('bio', 'fingerprint', 'ورود با اثر انگشت', st.pin ? 'به جای وارد کردن رمز' : 'اول رمز ورود را فعال کنید', st.bio && st.pin, !st.pin) : '') + '</div>';
+      h += '<div class="group-h">یادآورها و پشتیبان</div><div class="list">' +
+        (App.notifySupported() ? sw('notify', 'bell-ring', 'یادآور اعلانی', 'سررسید کارها، قبوض، اقساط، صدور شارژ و مهلت‌ها', st.notify) + (st.notify ? it('hour', 'clock', 'ساعت یادآورها', U.toFa(U.pad(st.notifyHour || 9)) + ':۰۰') : '') :
+          '<div class="item"><span class="ic-soft c-muted">' + I('bell-off', 'sm') + '</span><span class="grow"><span class="t">یادآور اعلانی</span><br><span class="s">در نسخه‌ی اندروید در دسترس است</span></span></div>') +
+        (App.dlSupported() ? sw('dl', 'hard-drive-download', 'پشتیبان روزانه در حافظه‌ی گوشی', 'در پوشه‌ی Download/Sarayar؛ با حذف برنامه پاک نمی‌شود', st.dlBackup) : '') +
+        it('backup', 'database', 'پشتیبان‌گیری و بازیابی', st.lastBackup ? 'آخرین پشتیبان: ' + J.label(st.lastBackup) : 'هنوز پشتیبان نگرفته‌اید') +
+        it('sms', 'message-square-text', 'واحد مبالغ پیامک بانک', st.smsUnit === 'toman' ? 'تومان' : 'ریال (بیشتر بانک‌ها)') + '</div>';
+      h += '<div class="group-h">خطرناک</div><div class="list">' +
+        it('delb', 'trash-2', ro ? 'حذف این نسخه‌ی فقط‌خواندنی' : 'حذف این ساختمان', 'همه‌ی اطلاعات «' + b.name + '» از این گوشی پاک می‌شود', 'c-danger') + '</div>';
+      return h;
+    },
+    after: function (main) {
+      main.addEventListener('change', function (e) {
+        var k = e.target.dataset && e.target.dataset.sw; if (!k) return;
+        var st = S.data.settings, on = e.target.checked;
+        if (k === 'privacy') { st.privacy = on; S.commit(); App.applyPrivacy(); }
+        else if (k === 'bio') { e.target.checked = !!st.bio; App.forms.bioToggle(on); }
+        else if (k === 'notify') {
+          st.notify = on; S.commit();
+          if (on) { try { S.native.requestNotify(); } catch (x) { App.scheduleReminders(); } } else { App.scheduleReminders(); App.toast('یادآورها خاموش شد'); }
+          App.refresh();
+        } else if (k === 'dl') { st.dlBackup = on; S.commit(); if (on) App.autoDownloadBackup(true); }
+      });
     },
     handlers: function () {
       var F = App.forms;
@@ -652,6 +746,8 @@
         building: function () { F.building(S.b.id); },
         bank: function () { F.bank(); },
         charge: function () { F.chargeDefaults(); },
+        late: function () { App.go('late'); },
+        accounts: function () { App.go('accounts'); },
         cats: function () { App.go('categories'); },
         tpl: function () { F.reminderTemplate(); },
         theme: function () {
@@ -659,9 +755,24 @@
             return { icon: x[2], label: x[1], cls: S.data.settings.theme === x[0] ? 'c-primary' : 'c-muted', run: function () { S.data.settings.theme = x[0]; S.commit(); App.applyTheme(); App.refresh(); } };
           }));
         },
+        scale: function () {
+          App.menu('اندازه‌ی متن', [[0, 'مطابق تنظیمات گوشی'], [1, 'معمولی'], [1.12, 'بزرگ'], [1.25, 'خیلی بزرگ']].map(function (x) {
+            return { icon: 'a-large-small', label: x[1], cls: (S.data.settings.fontScale || 0) === x[0] ? 'c-primary' : 'c-muted', run: function () { S.data.settings.fontScale = x[0]; S.commit(); App.applyScale(); App.refresh(); } };
+          }));
+        },
         currency: function () {
           App.menu('واحد پول نمایش', [['toman', 'تومان'], ['rial', 'ریال']].map(function (x) {
             return { icon: 'coins', label: x[1], cls: S.data.settings.currency === x[0] ? 'c-primary' : 'c-muted', run: function () { S.data.settings.currency = x[0]; S.commit(); App.refresh(); } };
+          }));
+        },
+        hour: function () {
+          App.menu('ساعت یادآورها', [8, 9, 10, 12, 17, 19, 21].map(function (hh) {
+            return { icon: 'clock', label: 'ساعت ' + U.toFa(hh), cls: (S.data.settings.notifyHour || 9) === hh ? 'c-primary' : 'c-muted', run: function () { S.data.settings.notifyHour = hh; S.commit(); App.scheduleReminders(); App.refresh(); } };
+          }));
+        },
+        sms: function () {
+          App.menu('مبالغ پیامک‌های بانک', [['rial', 'ریال', 'بیشتر بانک‌ها مبلغ را به ریال می‌فرستند'], ['toman', 'تومان', '']].map(function (x) {
+            return { icon: 'coins', label: x[1], sub: x[2], cls: S.data.settings.smsUnit === x[0] ? 'c-primary' : 'c-muted', run: function () { S.data.settings.smsUnit = x[0]; S.commit(); App.refresh(); } };
           }));
         },
         pin: function () { F.pin(); },
@@ -684,16 +795,23 @@
 
   /* ================= پشتیبان ================= */
   V.backup = {
-    def: function () { return { title: 'پشتیبان‌گیری و بازیابی' }; },
+    def: function () { return { title: 'پشتیبان‌گیری و بازیابی', noBanner: true }; },
     render: function () {
       var auto = [];
       try { if (S.native && S.native.listBackups) auto = JSON.parse(S.native.listBackups() || '[]'); } catch (e) { auto = []; }
       var last = S.data.settings.lastBackup;
       var h = '<div class="note-box">' + I('triangle-alert', 'sm') + '<span>همه‌ی اطلاعات فقط روی همین گوشی نگهداری می‌شود. اگر برنامه حذف شود یا گوشی عوض شود، بدون فایل پشتیبان اطلاعات از دست می‌رود. ماهی یک بار پشتیبان بگیرید و آن را در تلگرام، گوگل درایو یا ایمیل خودتان نگه دارید.</span></div>' +
         '<div class="card" style="margin-top:14px"><div class="row"><span class="ic-soft c-primary">' + I('download') + '</span><span class="grow"><b>گرفتن پشتیبان</b><br><span class="small muted">' + (last ? 'آخرین پشتیبان: ' + J.label(last) : 'هنوز پشتیبانی نگرفته‌اید') + '</span></span></div>' +
-        '<div class="btn-row" style="margin-top:14px"><button class="btn" data-act="save">' + I('save', 'sm') + 'ذخیره در گوشی</button><button class="btn soft" data-act="share">' + I('share-2', 'sm') + 'ارسال</button></div></div>' +
-        '<div class="card"><div class="row"><span class="ic-soft c-accent">' + I('upload') + '</span><span class="grow"><b>بازیابی از فایل پشتیبان</b><br><span class="small muted">اطلاعات فعلی با محتوای فایل جایگزین می‌شود</span></span></div>' +
-        '<label class="btn block line" style="margin-top:14px">' + I('upload', 'sm') + 'انتخاب فایل پشتیبان<input type="file" accept=".json,application/json,text/plain,*/*" id="restoreFile" hidden></label></div>';
+        '<div class="btn-row" style="margin-top:14px"><button class="btn" data-act="save">' + I('save', 'sm') + 'ذخیره در گوشی</button><button class="btn soft" data-act="share">' + I('share-2', 'sm') + 'ارسال</button></div>' +
+        (App.fullBackupSupported() ? '<div class="small muted" style="margin-top:10px;line-height:1.9">' + I('info', 'xs') + ' این فایل فقط اطلاعات است. برای انتقال به گوشی دیگر همراه با عکس فاکتورها، «پشتیبان کامل» بگیرید.</div>' : '') + '</div>' +
+        (App.fullBackupSupported() ? '<div class="card"><div class="row"><span class="ic-soft c-info">' + I('image') + '</span><span class="grow"><b>پشتیبان کامل همراه با عکس‌ها</b><br><span class="small muted">یک فایل ZIP شامل اطلاعات و ' + (App.attCount() ? U.toFa(App.attCount()) + ' عکس فاکتور و رسید' : 'همه‌ی عکس‌های فاکتور و رسید') + '؛ برای عوض کردن گوشی</span></span></div>' +
+          '<div class="btn-row" style="margin-top:12px"><button class="btn line" data-act="fullsave">' + I('save', 'sm') + 'ذخیره</button><button class="btn line" data-act="fullshare">' + I('share-2', 'sm') + 'ارسال</button></div></div>' : '') +
+        (App.dlSupported() ? '<div class="card"><div class="row"><span class="ic-soft c-success">' + I('hard-drive-download') + '</span><span class="grow"><b>پشتیبان خودکار در حافظه‌ی گوشی</b><br><span class="small muted">' +
+          (S.data.settings.dlBackup ? 'روشن — هر روز در پوشه‌ی Download/Sarayar' + (S.data.settings.lastDl ? '، آخرین: ' + J.label(S.data.settings.lastDl) : '') : 'خاموش') + '</span></span></div>' +
+          '<button class="btn block line" style="margin-top:12px" data-act="dlnow">' + I('hard-drive-download', 'sm') + 'ذخیره‌ی همین حالا در Download</button></div>' : '') +
+        '<div class="card"><div class="row"><span class="ic-soft c-accent">' + I('upload') + '</span><span class="grow"><b>بازیابی یا باز کردن فایل</b><br><span class="small muted">فایل پشتیبان (جایگزین اطلاعات فعلی) یا نسخه‌ی فقط‌خواندنی هیئت مدیره</span></span></div>' +
+        (App.pickRestoreSupported() ? '<button class="btn block line" style="margin-top:14px" data-act="pick">' + I('upload', 'sm') + 'انتخاب فایل (JSON یا ZIP)</button></div>' :
+          '<label class="btn block line" style="margin-top:14px">' + I('upload', 'sm') + 'انتخاب فایل<input type="file" accept=".json,application/json,text/plain,*/*" id="restoreFile" hidden></label></div>');
       if (auto.length) {
         h += '<div class="section-title"><h2>پشتیبان‌های خودکار</h2></div><div class="small muted" style="margin:-4px 4px 10px">برنامه هر روز یک نسخه از اطلاعات را در حافظه‌ی داخلی نگه می‌دارد.</div><div class="list">' + auto.map(function (a) {
           return '<button class="item" data-act="auto" data-id="' + esc(a.name) + '"><span class="ic-soft c-muted">' + I('history', 'sm') + '</span><span class="grow"><span class="t">' + esc(a.time ? J.label(J.fromDate(new Date(a.time)), true) : a.name) + '</span><br><span class="s">' + (a.time ? U.pad(new Date(a.time).getHours()) + ':' + U.pad(new Date(a.time).getMinutes()) + '، ' : '') + Math.max(1, Math.round(a.size / 1024)) + ' کیلوبایت</span></span>' + I('chevron-left', 'sm') + '</button>';
@@ -703,10 +821,10 @@
     },
     after: function (main) {
       var inp = main.querySelector('#restoreFile');
-      inp.addEventListener('change', function () {
+      if (inp) inp.addEventListener('change', function () {
         var f = inp.files && inp.files[0]; if (!f) return;
         var rd = new FileReader();
-        rd.onload = function () { App.forms.restore(String(rd.result)); inp.value = ''; };
+        rd.onload = function () { App.forms.openData(String(rd.result), f.name); inp.value = ''; };
         rd.readAsText(f);
       });
     },
@@ -714,6 +832,10 @@
       function payload() { S.data.settings.lastBackup = J.today(); S.saveNow(); return JSON.stringify(S.data); }
       function fname() { return 'sarayar-backup-' + J.today().replace(/\//g, '-') + '.json'; }
       return {
+        dlnow: function () { App.autoDownloadBackup(true); setTimeout(App.refresh, 800); },
+        fullsave: function () { App.fullBackup('save'); },
+        fullshare: function () { App.fullBackup('share'); },
+        pick: function () { App.pickRestore(); },
         save: function () { App.saveFile(fname(), 'application/json', payload()); setTimeout(App.refresh, 800); },
         share: function () { App.shareFile(fname(), 'application/json', payload()); setTimeout(App.refresh, 800); },
         auto: function (el, id) {
@@ -726,16 +848,22 @@
 
   /* ================= راهنما و درباره ================= */
   V.help = {
-    def: function () { return { title: 'راهنمای استفاده' }; },
+    def: function () { return { title: 'راهنمای استفاده', noBanner: true }; },
     render: function () {
       var items = [
         ['building-2', 'تعریف واحدها', 'از «واحدها» با «ساخت گروهی» همه‌ی واحدها را یک‌جا بسازید، بعد روی هر واحد بزنید و نام، شماره‌ی تماس، متراژ و تعداد نفرات را کامل کنید. اگر واحدی از قبل بدهی یا طلب دارد، آن را در «مانده‌ی اول دوره» وارد کنید.'],
-        ['calculator', 'صدور شارژ ماهانه', 'از خانه «صدور شارژ» را بزنید. روش محاسبه (مبلغ ثابت، بر اساس متراژ، نفرات، فرمول ترکیبی یا تقسیم مبلغ کل) را انتخاب کنید، پیش‌نمایش سهم هر واحد را ببینید و در صورت نیاز دستی تغییر دهید.'],
-        ['hand-coins', 'ثبت پرداخت', 'وقتی ساکنی شارژ را پرداخت کرد، «ثبت پرداخت» را بزنید. پرداخت به قدیمی‌ترین بدهی‌ها اختصاص پیدا می‌کند و می‌توانید رسید آن را به‌صورت عکس برای ساکن بفرستید.'],
-        ['receipt-text', 'ثبت هزینه و سرشکن کردن', 'هزینه‌ها از صندوق کم می‌شوند. اگر هزینه‌ای (مثل تعمیر اساسی) باید جدا بین واحدها تقسیم شود، گزینه‌ی «سرشکن بین واحدها» را روشن کنید تا سهم هر واحد به حسابش اضافه شود — حتی می‌توانید آن را به حساب مالکین بگذارید.'],
-        ['message-square-text', 'یادآوری بدهی', 'از فهرست بدهکاران یا صفحه‌ی هر واحد، پیامک یادآوری با مبلغ دقیق بدهی و شماره کارت صندوق بفرستید. متن پیامک در تنظیمات قابل تغییر است.'],
-        ['chart-column', 'گزارش‌ها', 'گزارش ماهانه و سالانه را چاپ کنید، PDF بگیرید یا خلاصه‌ی آن را در گروه ساختمان بفرستید تا شفافیت مالی حفظ شود.'],
-        ['database', 'پشتیبان', 'اطلاعات فقط روی گوشی شماست. مرتب از «پشتیبان‌گیری» فایل پشتیبان بگیرید و جای امنی نگه دارید.']
+        ['calculator', 'صدور شارژ ماهانه', 'از خانه «صدور شارژ» را بزنید. روش محاسبه (مبلغ ثابت، متراژ، نفرات، فرمول ترکیبی یا تقسیم مبلغ کل) را انتخاب کنید، سهم هر واحد را ببینید و مهلت پرداخت را تعیین کنید. با روشن بودن «کد واحد در مبلغ»، سه رقم آخر مبلغ هر واحد کد همان واحد است (مثلاً ۱٬۲۵۰٬۰۰۷ برای واحد با کد ۷).'],
+        ['message-square-text', 'ثبت خودکار از پیامک بانک', 'پیامک‌های واریز را کپی کنید و در «ثبت از پیامک بانک» بچسبانید، یا پیامک را از برنامه‌ی پیام‌ها «اشتراک‌گذاری» کنید و سرایار را انتخاب کنید. مبلغ، تاریخ و واحد پرداخت‌کننده تشخیص داده می‌شود و پس از تأیید شما ثبت می‌شود. پیامک تکراری دوباره ثبت نمی‌شود.'],
+        ['hand-coins', 'ثبت پرداخت و رسید', 'پرداخت‌ها به قدیمی‌ترین بدهی‌ها اختصاص پیدا می‌کنند. هر پرداخت شماره‌ی رسید دارد و رسید تصویری را می‌توانید برای ساکن بفرستید. عکس رسید کارت‌به‌کارت را هم می‌شود پیوست کرد.'],
+        ['receipt-text', 'هزینه‌ها و عکس فاکتور', 'هنگام ثبت هزینه، از فاکتور عکس بگیرید تا در «گزارش شفافیت» کنار هر هزینه نمایش داده شود. هزینه‌ای که باید جدا بین واحدها تقسیم شود را با «سرشکن بین واحدها» ثبت کنید.'],
+        ['timer', 'جریمه‌ی دیرکرد', 'اگر مجمع ساختمان جریمه‌ی دیرکرد تصویب کرده، آن را در «جریمه‌ی دیرکرد» فعال کنید (درصدی یا مبلغ ثابت، با روزهای ارفاق). جریمه‌ها فقط پس از تأیید شما ثبت می‌شوند.'],
+        ['layers', 'شارژ فوق‌العاده و اقساط', 'برای هزینه‌های بزرگ (آسانسور، نما، موتورخانه) مبلغ کل را تعیین کنید تا بین واحدها تقسیم و در چند قسط ماهانه صادر شود. موعد هر قسط در خانه یادآوری می‌شود.'],
+        ['chart-pie', 'بودجه‌ی سالانه', 'هزینه‌های سال را پیش‌بینی کنید تا شارژ ماهانه‌ی منصفانه پیشنهاد شود و در طول سال ببینید هزینه‌ها از برنامه جلو افتاده یا نه. در پایان سال، مازاد را به حساب واحدها برگردانید یا کسری را سرشکن کنید.'],
+        ['badge-percent', 'بستانکاری و تخفیف', 'برای تخفیف، بخشودگی جریمه یا هزینه‌ای که ساکن از جیب خودش برای ساختمان داده، «بستانکاری» ثبت کنید؛ از بدهی واحد کم می‌شود ولی پولی وارد صندوق نمی‌شود.'],
+        ['mail-warning', 'اسناد و پیگیری قانونی', 'مفاصاحساب، اخطار کتبی با مهلت ۱۰ روزه، متن پیشنهادی اظهارنامه بر اساس ماده‌ی ۱۰ مکرر قانون تملک آپارتمان‌ها، اعلام قطع خدمات، صورتجلسه‌ی مجمع و مقررات داخلی در «اسناد و نامه‌ها» آماده است. متن‌ها نمونه‌اند و جایگزین مشاوره‌ی حقوقی نیستند.'],
+        ['eye', 'نسخه‌ی هیئت مدیره و بازرس', 'از «بیشتر» یک فایل فقط‌خواندنی بسازید و برای اعضای هیئت مدیره یا بازرس بفرستید. آن‌ها با باز کردن فایل در سرایار، همه‌ی گزارش‌ها را می‌بینند ولی نمی‌توانند چیزی را تغییر دهند.'],
+        ['bell-ring', 'یادآورها', 'با روشن کردن «یادآور اعلانی» در تنظیمات، برای سررسید کارها، قبوض، اقساط، پایان مهلت پرداخت و صدور شارژ ماه جدید اعلان می‌گیرید.'],
+        ['database', 'پشتیبان', 'اطلاعات فقط روی گوشی شماست. برنامه هر روز یک نسخه در حافظه‌ی داخلی و (در صورت روشن بودن) در پوشه‌ی Download/Sarayar نگه می‌دارد. با این حال ماهی یک بار فایل پشتیبان را در جای امنی مثل تلگرام یا ایمیل خودتان هم ذخیره کنید.']
       ];
       return items.map(function (x) {
         return '<div class="card"><div class="row top"><span class="ic-soft c-primary">' + I(x[0], 'sm') + '</span><span class="grow"><b>' + x[1] + '</b><div class="small muted" style="margin-top:4px;line-height:1.9">' + x[2] + '</div></span></div></div>';
@@ -743,33 +871,34 @@
     }
   };
   V.about = {
-    def: function () { return { title: 'درباره‌ی سرایار' }; },
+    def: function () { return { title: 'درباره‌ی سرایار', noBanner: true }; },
     render: function () {
       return '<div class="card center"><img class="about-logo" src="img/logo.svg" alt=""><b style="font-size:22px">سرایار</b><div class="muted">دستیار هوشمند مدیر ساختمان</div><div class="small faint" style="margin-top:4px">نسخه‌ی ' + App.version + '</div>' +
         '<p class="small muted" style="line-height:2;margin:16px 0 0">سرایار برای مدیران ساختمان و مجتمع‌های مسکونی ساخته شده تا محاسبه‌ی شارژ، ثبت پرداخت‌ها و هزینه‌ها، یادآوری بدهی و گزارش‌دهی شفاف به ساکنین ساده و سریع باشد. همه‌ی اطلاعات فقط روی گوشی خود شما نگهداری می‌شود.</p></div>' +
-        '<div class="card small muted" style="line-height:2">قلم «وزیرمتن» اثر صابر راستی‌کردار (مجوز OFL)، آیکن‌ها از Lucide (مجوز ISC)</div>';
+        '<div class="card small muted" style="line-height:2">قلم «وزیرمتن» اثر صابر راستی‌کردار (مجوز OFL)، آیکن‌ها از Lucide (مجوز ISC)، تولید کد QR با کتابخانه‌ی QR Code Generator اثر Kazuhiko Arase (مجوز MIT). «QR Code» نشان تجاری ثبت‌شده‌ی DENSO WAVE است.</div>';
     }
   };
 
   /* ================= شروع ================= */
   V.welcome = function (root) {
     root.innerHTML = '<div class="welcome"><img class="logo" src="img/logo.svg" alt=""><h1>سرایار</h1><div class="tag">دستیار هوشمند مدیر ساختمان</div>' +
-      [['calculator', 'محاسبه‌ی خودکار شارژ', 'بر اساس متراژ، نفرات، مبلغ ثابت یا فرمول دلخواه'],
-        ['hand-coins', 'ثبت پرداخت و رسید', 'صدور رسید تصویری و پیگیری بدهی هر واحد'],
-        ['message-square-text', 'یادآوری با یک لمس', 'پیامک یادآوری بدهی با مبلغ و شماره کارت'],
-        ['chart-pie', 'گزارش شفاف', 'گزارش ماهانه و سالانه، PDF و اکسل'],
-        ['shield-check', 'امن و آفلاین', 'اطلاعات فقط روی گوشی شما، با رمز ورود']].map(function (f) {
+      [['calculator', 'محاسبه‌ی خودکار شارژ', 'متراژ، نفرات، مبلغ ثابت، فرمول یا بودجه‌ی سالانه'],
+        ['message-square-text', 'ثبت خودکار از پیامک بانک', 'واریزی‌ها و واحد پرداخت‌کننده خودکار تشخیص داده می‌شوند'],
+        ['bell-ring', 'یادآوری و پیگیری', 'پیامک یادآوری، جریمه‌ی دیرکرد، اخطار و اسناد حقوقی آماده'],
+        ['receipt', 'گزارش شفاف با عکس فاکتور', 'گزارش ماهانه و سالانه، PDF، اکسل و تصویر برای گروه'],
+        ['shield-check', 'امن و آفلاین', 'اطلاعات فقط روی گوشی شما، با رمز و اثر انگشت']].map(function (f) {
         return '<div class="feat"><span class="ic-soft c-primary">' + I(f[0], 'sm') + '</span><span><b>' + f[1] + '</b><span>' + f[2] + '</span></span></div>';
       }).join('') +
       '<div class="spacer"></div><button class="btn block" id="w-new">' + I('plus', 'sm') + 'تعریف ساختمان</button>' +
       '<button class="btn block soft" id="w-demo" style="margin-top:10px">' + I('eye', 'sm') + 'دیدن نسخه‌ی نمایشی با داده‌ی نمونه</button>' +
-      '<label class="btn block ghost" style="margin-top:6px">' + I('upload', 'sm') + 'بازیابی از فایل پشتیبان<input type="file" id="w-restore" accept=".json,application/json,text/plain,*/*" hidden></label></div>';
+      '<label class="btn block ghost" style="margin-top:6px">' + I('upload', 'sm') + 'بازیابی پشتیبان یا باز کردن نسخه‌ی هیئت مدیره<input type="file" id="w-restore" accept=".json,application/json,text/plain,*/*" hidden></label></div>';
     root.querySelector('#w-new').onclick = function () { App.forms.building(null); };
     root.querySelector('#w-demo').onclick = function () { S.demo(); S.commit(); App.tab('home'); App.toast('داده‌های نمونه ساخته شد؛ هر وقت خواستید از تنظیمات حذفش کنید'); };
     var inp = root.querySelector('#w-restore');
+    if (App.pickRestoreSupported()) inp.parentNode.addEventListener('click', function (e) { e.preventDefault(); App.pickRestore(); });
     inp.addEventListener('change', function () {
       var f = inp.files && inp.files[0]; if (!f) return;
-      var rd = new FileReader(); rd.onload = function () { App.forms.restore(String(rd.result)); }; rd.readAsText(f);
+      var rd = new FileReader(); rd.onload = function () { App.forms.openData(String(rd.result), f.name); inp.value = ''; }; rd.readAsText(f);
     });
   };
 })();

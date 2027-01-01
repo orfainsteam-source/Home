@@ -9,7 +9,9 @@ credit-card hand-coins coins piggy-bank landmark wrench hammer droplet zap flame
 ellipsis-vertical filter sliders-horizontal layout-grid trending-up trending-down history undo-2 refresh-cw copy send star archive
 contact notebook-pen clock repeat layers tag smartphone save list-checks list-todo file-spreadsheet file-text arrow-down-left arrow-up-right
 circle-check square-parking menu eye eye-off calculator split arrow-down-up fence trees brush-cleaning shield cctv fire-extinguisher
-arrow-up-down image heart-handshake scale book-open circle-help database file-json`.split(/\s+/).filter(Boolean);
+arrow-up-down image heart-handshake scale book-open circle-help database file-json a-large-small arrow-left-right badge-check
+badge-percent bell-off bell-ring camera clipboard-paste external-link folder-open fingerprint hard-drive-download hourglass image-off
+lightbulb mail-warning paperclip plug-zap qr-code receipt rocket scan-search scroll-text search-x settings-2 timer vote`.split(/\s+/).filter(Boolean);
 const out = {};
 const missing = [];
 for (const n of names) {

@@ -20,6 +20,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test sarayar/tests/*.test.js
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -27,8 +32,8 @@ jobs:
       - name: Build APK
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 1.0.${{ github.run_number }}
-          OUT_APK: build/Sarayar-1.0.${{ github.run_number }}.apk
+          VERSION_NAME: 2.0.${{ github.run_number }}
+          OUT_APK: build/Sarayar-2.0.${{ github.run_number }}.apk
           SARAYAR_KEYSTORE_B64: ${{ secrets.SARAYAR_KEYSTORE_B64 }}
           SARAYAR_KS_PASS: ${{ secrets.SARAYAR_KS_PASS }}
           SARAYAR_KEY_ALIAS: ${{ secrets.SARAYAR_KEY_ALIAS }}
@@ -41,8 +46,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V="1.0.${{ github.run_number }}"
+          V="2.0.${{ github.run_number }}"
           gh release create "sarayar-v$V" "sarayar/android/build/Sarayar-$V.apk" \
             --target "${{ github.sha }}" --prerelease --latest=false \
             --title "سرایار — نسخه‌ی $V" \
-            --notes "نسخه‌ی آزمایشی سرایار (مدیریت ساختمان) برای اندروید ۷ به بالا. فایل Sarayar-$V.apk را روی گوشی دانلود و نصب کنید."
+            --notes "نسخه‌ی آزمایشی سرایار ۲ (مدیریت ساختمان) برای اندروید ۷ به بالا. فایل Sarayar-$V.apk را روی گوشی دانلود و نصب کنید؛ اگر نسخه‌ی قبلی نصب است، روی آن نصب می‌شود و اطلاعات می‌ماند."

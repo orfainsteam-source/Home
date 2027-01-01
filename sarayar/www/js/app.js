@@ -5,7 +5,7 @@
   var N = window.SarayarNative || null;
 
   var App = {
-    version: '1.0.0',
+    version: (function () { try { return (N && N.version && N.version()) || '2.0'; } catch (e) { return '2.0'; } })(),
     views: {},
     stack: [],
     state: {},
@@ -18,7 +18,7 @@
     unitName: function () { return S.data.settings.currency === 'rial' ? 'ریال' : 'تومان'; },
     toDisplay: function (v) { return S.data.settings.currency === 'rial' ? v * 10 : v; },
     fromDisplay: function (v) { return S.data.settings.currency === 'rial' ? Math.round(v / 10) : Math.round(v); },
-    money: function (v, noUnit) { return U.group(App.toDisplay(v || 0)) + (noUnit ? '' : ' <small>' + App.unitName() + '</small>'); },
+    money: function (v, noUnit) { return '<span class="m">' + U.group(App.toDisplay(v || 0)) + (noUnit ? '' : ' <small>' + App.unitName() + '</small>') + '</span>'; },
     moneyText: function (v) { return U.group(App.toDisplay(v || 0)) + ' ' + App.unitName(); },
     moneyShort: function (v) {
       v = App.toDisplay(v || 0);
@@ -356,7 +356,8 @@
       if (!S.b) { App.views.welcome(root); App.setBars(); return; }
       var cur = App.current(), v = App.views[cur.route] || App.views.home;
       var def = v.def ? v.def(cur.params) : {};
-      var tabs = def.tab != null;
+      var tabs = def.tab != null, ro = App.ro();
+      if (ro) { def.fab = null; def.actions = (def.actions || []).filter(function (a) { return a.ro; }); }
       var sy = window.scrollY;
       root.innerHTML =
         '<header class="topbar" id="topbar">' + (def.backBtn === false || tabs ? '' : '<button class="icon-btn" data-nav="back">' + App.icon('arrow-right') + '</button>') +
@@ -366,7 +367,7 @@
         (def.fab ? '<button class="fab" id="fab">' + App.icon(def.fab.icon || 'plus') + (def.fab.label ? '<span>' + esc(def.fab.label) + '</span>' : '') + '</button>' : '') +
         (tabs ? App.tabbar(def.tab) : '');
       var main = document.getElementById('view');
-      main.innerHTML = v.render(cur.params, def) || '';
+      main.innerHTML = (ro && !def.noBanner ? App.roBanner() : '') + (v.render(cur.params, def) || '');
       if (v.handlers) App.bind(main, v.handlers(cur.params));
       App.wire(main);
       if (v.after) v.after(main, cur.params);
@@ -400,7 +401,31 @@
       App.menu('ساختمان‌های شما', items);
     },
 
+    /* ---------- نسخه‌ی فقط‌خواندنی ---------- */
+    ro: function () { return S.isRO(); },
+    roBanner: function () {
+      var r = S.b.readonly || {};
+      return '<div class="ro-banner">' + App.icon('eye', 'sm') + '<span class="grow">نسخه‌ی فقط‌خواندنی' + (r.from ? ' از ' + esc(r.from) : '') +
+        (r.at ? '<br><span class="tiny">به‌روزشده در ' + esc(J.label(J.fromDate(new Date(r.at)))) + '</span>' : '') + '</span></div>';
+    },
+    guard: function () {   // پیش از هر تغییر در ساختمان فقط‌خواندنی
+      if (!App.ro()) return true;
+      App.toast('این ساختمان نسخه‌ی فقط‌خواندنی است و قابل تغییر نیست');
+      return false;
+    },
+
     /* ---------- ظاهر ---------- */
+    applyScale: function () {
+      var st = S.data.settings, z = +st.fontScale || 0;
+      if (!z) { try { z = N && N.fontScale ? +N.fontScale() : 1; } catch (e) { z = 1; } }
+      z = Math.max(1, Math.min(1.3, z || 1));
+      var el = document.documentElement;
+      el.style.zoom = z === 1 ? '' : String(z);
+      el.style.setProperty('--z', String(z));
+      el.classList.toggle('z-lg', z >= 1.1);
+      App.zoom = z;
+    },
+    applyPrivacy: function () { document.documentElement.classList.toggle('privacy', !!S.data.settings.privacy); },
     applyTheme: function () {
       var t = S.data.settings.theme, dark = t === 'dark' || (t === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
@@ -455,6 +480,198 @@
       if (N) { N.shareImage(b64, name, text || ''); return; }
       var a = document.createElement('a'); a.href = dataUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     },
+    readClipboard: function () {
+      if (N && N.readClipboard) { try { return Promise.resolve(N.readClipboard() || ''); } catch (e) { return Promise.resolve(''); } }
+      if (navigator.clipboard && navigator.clipboard.readText) return navigator.clipboard.readText().catch(function () { return ''; });
+      return Promise.resolve('');
+    },
+    openUrl: function (url) {
+      if (!/^https?:\/\//i.test(url || '')) { App.toast('پیوند معتبر نیست', 'error'); return; }
+      if (N && N.openUrl) N.openUrl(url); else window.open(url, '_blank');
+    },
+
+    /* ---------- عکس‌های پیوست (فاکتور، قبض، رسید) ---------- */
+    att: {
+      url: function (id) {
+        if (N && N.attSave) return 'https://appassets.androidplatform.net/att/' + id + '.jpg';
+        try { return localStorage.getItem('sarayar.att.' + id) || ''; } catch (e) { return ''; }
+      },
+      save: function (dataUrl) {
+        var id = U.uid(), b64 = String(dataUrl).split(',')[1] || '';
+        try {
+          if (N && N.attSave) { if (N.attSave(id, b64) === false) return ''; }
+          else localStorage.setItem('sarayar.att.' + id, dataUrl);
+          return id;
+        } catch (e) { App.toast('ذخیره‌ی عکس ممکن نشد', 'error'); return ''; }
+      },
+      remove: function (id) {
+        try { if (N && N.attDelete) N.attDelete(id); else localStorage.removeItem('sarayar.att.' + id); } catch (e) { /* */ }
+      },
+      dataUrl: function (id) {
+        try {
+          if (N && N.attRead) { var b = N.attRead(id); return b ? 'data:image/jpeg;base64,' + b : ''; }
+          return localStorage.getItem('sarayar.att.' + id) || '';
+        } catch (e) { return ''; }
+      },
+      /* انتخاب عکس از دوربین یا گالری، کوچک و فشرده می‌شود (حداکثر ۱۶۰۰ پیکسل) */
+      pick: function (camera) {
+        return new Promise(function (resolve) {
+          var inp = document.createElement('input');
+          inp.type = 'file'; inp.accept = 'image/*';
+          if (camera) inp.setAttribute('capture', 'environment'); else inp.multiple = true;
+          inp.style.display = 'none';
+          document.body.appendChild(inp);
+          // انصراف از دوربین یا گالری: ورودی پنهان پاک و وعده با فهرست خالی تمام می‌شود
+          inp.addEventListener('cancel', function () { inp.remove(); resolve([]); });
+          inp.onchange = function () {
+            var files = Array.prototype.slice.call(inp.files || []);
+            inp.remove();
+            if (!files.length) { resolve([]); return; }
+            Promise.all(files.slice(0, 6).map(App.att.shrink)).then(function (list) { resolve(list.filter(Boolean)); });
+          };
+          inp.click();
+        });
+      },
+      shrink: function (file) {
+        return new Promise(function (resolve) {
+          var rd = new FileReader();
+          rd.onload = function () {
+            var img = new Image();
+            img.onload = function () {
+              var max = 1600, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+              var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+              var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+              resolve(c.toDataURL('image/jpeg', 0.82));
+            };
+            img.onerror = function () { resolve(''); };
+            img.src = rd.result;
+          };
+          rd.onerror = function () { resolve(''); };
+          rd.readAsDataURL(file);
+        });
+      },
+      view: function (ids, start, onDelete) {   // نمایش تمام‌صفحه با امکان ارسال و حذف
+        var i = start || 0;
+        var ctl = App.sheet({ title: 'عکس پیوست', full: true, body: '<div class="photo-view"><img id="pv" alt=""></div>',
+          footer: '<div class="btn-row"><button class="btn soft" data-act="share">' + App.icon('share-2', 'sm') + 'ارسال</button>' +
+            (ids.length > 1 ? '<button class="btn line" data-act="next" style="flex:none">' + App.icon('chevron-left', 'sm') + '</button>' : '') +
+            (onDelete && !App.ro() ? '<button class="btn danger-soft" data-act="del" style="flex:none">' + App.icon('trash-2', 'sm') + '</button>' : '') + '</div>',
+          handlers: {
+            share: function () { var d = App.att.dataUrl(ids[i]); if (d) App.shareImage(d, 'sarayar-photo.jpg', ''); },
+            next: function () { i = (i + 1) % ids.length; show(); },
+            del: function (el, x, e, c) {
+              App.confirm('حذف عکس', 'این عکس حذف می‌شود.', 'حذف', true).then(function (ok) { if (ok) { c.close(true); onDelete(ids[i]); } });
+            }
+          } });
+        function show() {
+          var box = ctl.el.querySelector('.photo-view');
+          box.innerHTML = '<img id="pv" alt="">';
+          var img = box.querySelector('img');
+          img.onerror = function () { box.innerHTML = '<div class="center small" style="color:#cfd8d5;padding:30px;line-height:2">' + App.icon('image-off', 'lg') + '<br>این عکس روی این گوشی موجود نیست.<br>عکس‌ها فقط با «پشتیبان کامل همراه با عکس‌ها» به گوشی دیگر منتقل می‌شوند.</div>'; };
+          img.src = App.att.url(ids[i]);
+          ctl.el.querySelector('h3').textContent = ids.length > 1 ? 'عکس ' + U.toFa(i + 1) + ' از ' + U.toFa(ids.length) : 'عکس پیوست';
+        }
+        show();
+      }
+    },
+
+    /* ---------- یادآورهای اعلانی (اندروید) ---------- */
+    notifySupported: function () { return !!(N && N.schedule); },
+    upcoming: function () {
+      var st = S.data.settings, out = [], today = J.today(), hour = Math.max(6, Math.min(22, +st.notifyHour || 9));
+      function at(date, h) { var d = J.toDate(date); if (!d) return 0; d.setHours(h == null ? hour : h, 0, 0, 0); return d.getTime(); }
+      function push(key, date, title, body, h) {
+        var t = at(date, h); if (!t || t < Date.now() + 60000) { if (date === today) t = Date.now() + 30 * 60000; else return; }
+        out.push({ id: Math.abs(U.hashCode(key)) % 2000000000, at: t, title: U.toFa(title), body: U.toFa(body) });
+      }
+      var tomorrow = J.addDays(today, 1), horizon = J.addDays(today, 35);
+      S.data.buildings.forEach(function (b) {
+        if (b.readonly || !b.units.length) return;
+        var nm = S.data.buildings.length > 1 ? ' — ' + b.name : '';
+        b.tasks.forEach(function (t) {
+          if (t.done || !t.due) return;
+          if (t.due < today) push('task-late-' + t.id, tomorrow, 'کار عقب‌افتاده' + nm, t.title + ' (سررسید ' + J.label(t.due) + ')');
+          else if (t.due <= horizon) push('task-' + t.id + t.due, t.due, 'سررسید امروز' + nm, t.title);
+        });
+        S.billsOpen(b).forEach(function (x) {
+          if (!x.due) return;
+          var d = J.addDays(x.due, -1);
+          if (d < today) d = today;
+          if (d <= horizon) push('bill-' + x.id + x.due, d, (/^قبض/.test(x.title || '') ? x.title : 'قبض ' + (x.title || '')) + nm, 'سررسید ' + J.label(x.due) + (x.amount ? '، مبلغ ' + App.moneyText(x.amount) : ''));
+        });
+        var per = J.currentPeriod(), next = J.periodShift(per, 1);
+        var issued = function (p) { return b.batches.some(function (x) { return x.kind === 'monthly' && x.period === p; }); };
+        if (!issued(per)) push('charge-' + b.id + per, J.parse(today).jd >= 25 ? tomorrow : J.addDays(today, 1), 'صدور شارژ ' + J.periodLabel(per) + nm, 'شارژ این ماه هنوز صادر نشده است.');
+        var np = J.periodParts(next);
+        push('charge-' + b.id + next, J.make(np.jy, np.jm, 1), 'صدور شارژ ' + J.periodLabel(next) + nm, 'ماه تازه شروع شد؛ شارژ را صادر کنید.');
+        var alloc = S.allocation(b);
+        b.batches.forEach(function (bt) {
+          if (!bt.due || bt.due < J.addDays(today, -1) || bt.due > horizon) return;
+          var n = b.tx.filter(function (t) { return t.batchId === bt.id && t.type === 'charge' && (alloc[t.id] || 0) < t.amount; }).length;
+          if (n) push('due-' + bt.id, J.addDays(bt.due, 1), 'مهلت پرداخت تمام شد' + nm, n + ' واحد «' + bt.title + '» را کامل نپرداخته‌اند. یادآوری بفرستید.');
+        });
+        b.plans.forEach(function (pl) {
+          var p = S.planNextPeriod(pl); if (!p) return;
+          var pp = J.periodParts(p), d = J.make(pp.jy, pp.jm, 1);
+          if (d < today) d = tomorrow;
+          if (d <= horizon) push('plan-' + pl.id + p, d, 'قسط ' + pl.title + nm, 'موعد صدور قسط ' + S.planNext(pl) + ' از ' + pl.count + ' رسیده است.');
+        });
+        var lc = S.lateCandidates(b);
+        if (lc.length) push('late-' + b.id + today, tomorrow, 'جریمه‌ی دیرکرد' + nm, 'جریمه‌ی ' + lc.length + ' مورد پرداخت دیرهنگام آماده‌ی ثبت است.');
+      });
+      if (!st.lastBackup || J.diffDays(st.lastBackup, today) > 30) push('backup-' + today, tomorrow, 'پشتیبان‌گیری سرایار', 'بیش از یک ماه است پشتیبان نگرفته‌اید. برای جلوگیری از گم شدن اطلاعات، یک نسخه بگیرید.');
+      out.sort(function (x, y) { return x.at - y.at; });
+      return out.slice(0, 60);
+    },
+    scheduleReminders: function () {
+      if (!App.notifySupported()) return;
+      try { N.schedule(S.data.settings.notify ? JSON.stringify(App.upcoming()) : '[]'); } catch (e) { /* */ }
+    },
+
+    /* ---------- پشتیبان کامل همراه با عکس‌ها (ZIP، فقط اندروید) ---------- */
+    fullBackupSupported: function () { return !!(N && N.fullBackup); },
+    pickRestoreSupported: function () { return !!(N && N.pickRestore); },
+    attCount: function () {
+      var n = 0;
+      (S.data.buildings || []).forEach(function (b) {
+        (b.tx || []).forEach(function (t) { n += (t.att || []).length; });
+        (b.bills || []).forEach(function (x) { n += (x.att || []).length; });
+      });
+      return n;
+    },
+    fullBackup: function (mode) {
+      if (!App.fullBackupSupported()) return;
+      S.saveNow();
+      App.toast('در حال ساخت فایل پشتیبان…');
+      try { N.fullBackup(mode === 'share' ? 'share' : 'save'); } catch (e) { App.toast('ساخت پشتیبان ممکن نشد', 'error'); }
+    },
+    pickRestore: function () { try { N.pickRestore(); } catch (e) { App.toast('انتخاب فایل ممکن نشد', 'error'); } },
+
+    /* ---------- پشتیبان خودکار در پوشه‌ی Download گوشی ---------- */
+    dlSupported: function () { try { return !!(N && N.dlBackup && N.dlSupported && N.dlSupported()); } catch (e) { return false; } },
+    autoDownloadBackup: function (force) {
+      var st = S.data.settings, today = J.today();
+      if (!App.dlSupported() || (!st.dlBackup && !force) || (!force && st.lastDl === today) || !S.data.buildings.length) return;
+      try {
+        if (N.dlBackup(JSON.stringify(S.data))) { st.lastDl = today; S.save(); if (force) App.toast('نسخه‌ی پشتیبان در پوشه‌ی Download/Sarayar ذخیره شد'); }
+        else if (force) App.toast('ذخیره در حافظه‌ی گوشی ممکن نشد', 'error');
+      } catch (e) { /* */ }
+    },
+
+    /* ---------- محتوای رسیده از برنامه‌های دیگر (پیامک بانک، فایل پشتیبان) ---------- */
+    incoming: function (kind, text, name) {
+      if (App.locked) { App._pendingIn = [kind, text, name]; return; }
+      text = String(text || '');
+      if (!text.trim()) return;
+      var trimmed = text.trim();
+      if (kind === 'file' || /^\{[\s\S]*"buildings"|^\{[\s\S]*"sarayar-snapshot"/.test(trimmed.slice(0, 400)) || (trimmed.charAt(0) === '{' && /"kind"\s*:\s*"sarayar-snapshot"|"buildings"\s*:/.test(trimmed))) {
+        App.forms.openData(trimmed, name);
+        return;
+      }
+      if (!S.b) { App.toast('اول ساختمان را تعریف کنید'); return; }
+      if (App.ro()) { App.toast('ساختمان فعال فقط‌خواندنی است؛ ساختمان خودتان را انتخاب کنید'); return; }
+      App.go('smsmatch', { text: text });
+    },
 
     /* ---------- قفل ---------- */
     hash: function (s) {
@@ -469,18 +686,22 @@
       App.locked = true;
       App.sheets.slice().forEach(function (s) { s.close(true); });
       var root = document.getElementById('app'), entered = '';
+      var bio = App.bioReady();
       root.innerHTML = '<div class="lock"><img class="logo" src="img/logo.svg" alt=""><b style="font-size:18px">سرایار</b><span class="muted small">رمز ورود را وارد کنید</span>' +
         '<div class="pin-dots" id="dots"><i></i><i></i><i></i><i></i></div><div class="keypad">' +
         [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) { return '<button data-k="' + n + '">' + n + '</button>'; }).join('') +
-        '<button class="ghost"></button><button data-k="0">0</button><button class="ghost" data-k="del">' + App.icon('arrow-right') + '</button></div></div>';
+        (bio ? '<button class="ghost" data-k="bio" aria-label="اثر انگشت">' + App.icon('fingerprint') + '</button>' : '<button class="ghost"></button>') +
+        '<button data-k="0">0</button><button class="ghost" data-k="del">' + App.icon('arrow-right') + '</button></div></div>';
       var dots = root.querySelectorAll('#dots i');
+      if (bio) setTimeout(App.bioAsk, 350);
       root.querySelector('.keypad').addEventListener('click', function (e) {
         var k = e.target.closest('[data-k]'); if (!k) return;
+        if (k.dataset.k === 'bio') { App.bioAsk(); return; }
         if (k.dataset.k === 'del') entered = entered.slice(0, -1);
         else if (entered.length < 4) entered += k.dataset.k;
         Array.prototype.forEach.call(dots, function (d, i) { d.classList.toggle('on', i < entered.length); });
         if (entered.length === 4) {
-          if (App.hash(entered) === S.data.settings.pin) { App.locked = false; App.render(true); }
+          if (App.hash(entered) === S.data.settings.pin) App.unlock();
           else {
             var box = root.querySelector('#dots'); box.classList.add('shake');
             setTimeout(function () { box.classList.remove('shake'); entered = ''; Array.prototype.forEach.call(dots, function (d) { d.classList.remove('on'); }); }, 450);
@@ -489,8 +710,18 @@
       });
     },
 
+    bioSupported: function () { try { return !!(N && N.bioAvailable && N.bioAvailable()); } catch (e) { return false; } },
+    bioReady: function () { try { return !!(S.data.settings.bio && N && N.bioAvailable && N.bioAvailable()); } catch (e) { return false; } },
+    bioAsk: function () { if (App.locked && App.bioReady()) { try { N.bioAuth('ورود به سرایار'); } catch (e) { /* */ } } },
+    unlock: function () {
+      App.locked = false; App.render(true);
+      if (App._pendingIn) { var p = App._pendingIn; App._pendingIn = null; setTimeout(function () { App.incoming(p[0], p[1], p[2]); }, 200); }
+    },
+
     start: function () {
       S.load();
+      App.applyScale();
+      App.applyPrivacy();
       App.applyTheme();
       if (window.matchMedia) {
         var mq = matchMedia('(prefers-color-scheme: dark)');
@@ -498,8 +729,27 @@
         if (mq.addEventListener) mq.addEventListener('change', fn); else if (mq.addListener) mq.addListener(fn);
       }
       window.addEventListener('scroll', App.onScroll, { passive: true });
+      // در حالت پنهان، لمس هر مبلغ آن را چند ثانیه نشان می‌دهد (بدون باز شدن ردیف)
+      document.addEventListener('click', function (e) {
+        if (!document.documentElement.classList.contains('privacy')) return;
+        var m = e.target && e.target.closest ? e.target.closest('.m') : null;
+        if (!m || m.classList.contains('show')) return;
+        e.preventDefault(); e.stopPropagation();
+        m.classList.add('show');
+        setTimeout(function () { m.classList.remove('show'); }, 4000);
+      }, true);
       App.stack = [{ route: 'home', params: {} }];
       if (S.data.settings.pin) App.lock(); else App.render(true);
+      // پس از هر تغییر: زمان‌بندی دوباره‌ی یادآورها و پشتیبان روزانه در حافظه‌ی گوشی
+      var later = U.debounce(function () { App.scheduleReminders(); App.autoDownloadBackup(); }, 3000);
+      S.listeners.push(later);
+      setTimeout(function () { App.scheduleReminders(); App.autoDownloadBackup(); }, 1500);
+      // محتوایی که هنگام باز شدن برنامه از برنامه‌ی دیگری رسیده
+      App.started = true;
+      try {
+        var pend = N && N.takeIncoming ? N.takeIncoming() : '';
+        if (pend) { var o = JSON.parse(pend); setTimeout(function () { App.incoming(o.kind, o.text, o.name); }, 400); }
+      } catch (e) { /* */ }
     }
   };
 
@@ -510,6 +760,18 @@
   window.__onResume = function () { if (S.data && S.data.settings.pin && !App.locked && pausedAt && Date.now() - pausedAt > 60000) App.lock(); };
   window.__nativeResult = function (kind, ok, msg) {
     if (kind === 'saveFile') App.toast(ok ? 'ذخیره شد' : (msg || 'ذخیره انجام نشد'), ok ? '' : 'error');
+    else if (kind === 'fullBackup') {
+      if (ok) { S.data.settings.lastBackup = U.J.today(); S.commit(); App.toast('پشتیبان کامل آماده شد'); App.refresh(); }
+      else App.toast(msg || 'پشتیبان کامل انجام نشد', 'error');
+    }
+    else if (kind === 'notify') { if (!ok) { S.data.settings.notify = false; S.commit(); App.refresh(); App.alert('اجازه‌ی اعلان داده نشد', 'برای دریافت یادآورها، از تنظیمات گوشی اجازه‌ی اعلان را برای سرایار روشن کنید.'); } else { App.scheduleReminders(); App.toast('یادآورها فعال شد'); } }
+    else if (kind === 'bio') { if (ok) { if (App.locked) App.unlock(); else if (App._bioCb) { var cb = App._bioCb; App._bioCb = null; cb(true); } } else if (App._bioCb && !App.locked) { var cb2 = App._bioCb; App._bioCb = null; cb2(false, msg); } }
+  };
+  window.__incoming = function (kind, text, name) { App.incoming(kind, text, name); };
+  // اندروید پس از رسیدن محتوا (پیامک، فایل) این را صدا می‌زند تا صفحه آن را بردارد
+  window.__pullIncoming = function () {
+    if (!App.started || !N || !N.takeIncoming) return;
+    try { var p = N.takeIncoming(); if (p) { var o = JSON.parse(p); App.incoming(o.kind, o.text, o.name); } } catch (e) { /* */ }
   };
 
   window.App = App;
