@@ -1,0 +1,516 @@
+/* سرایار — هسته‌ی رابط کاربری: مسیریابی، برگه‌ها، فرم‌ها، پل به اندروید */
+(function () {
+  'use strict';
+  var U = window.U, J = U.J, S = window.S, esc = U.esc;
+  var N = window.SarayarNative || null;
+
+  var App = {
+    version: '1.0.0',
+    views: {},
+    stack: [],
+    state: {},
+    sheets: [],
+
+    /* ---------- کمکی‌های نمایش ---------- */
+    icon: function (name, cls) {
+      return '<svg class="i ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (window.ICONS[name] || '') + '</svg>';
+    },
+    unitName: function () { return S.data.settings.currency === 'rial' ? 'ریال' : 'تومان'; },
+    toDisplay: function (v) { return S.data.settings.currency === 'rial' ? v * 10 : v; },
+    fromDisplay: function (v) { return S.data.settings.currency === 'rial' ? Math.round(v / 10) : Math.round(v); },
+    money: function (v, noUnit) { return U.group(App.toDisplay(v || 0)) + (noUnit ? '' : ' <small>' + App.unitName() + '</small>'); },
+    moneyText: function (v) { return U.group(App.toDisplay(v || 0)) + ' ' + App.unitName(); },
+    moneyShort: function (v) {
+      v = App.toDisplay(v || 0);
+      var a = Math.abs(v);
+      if (a >= 1e9) return String(Math.round(v / 1e8) / 10).replace('.', '٫') + ' میلیارد';
+      if (a >= 1e6) return String(Math.round(v / 1e5) / 10).replace('.', '٫') + ' میلیون';
+      if (a >= 1e3) return Math.round(v / 1e3) + ' هزار';
+      return String(Math.round(v));
+    },
+    wordsText: function (v) { return v ? U.words(App.toDisplay(v)) + ' ' + App.unitName() : ''; },
+
+    /* ---------- اعلان کوتاه ---------- */
+    toast: function (msg, type, action) {
+      var box = document.getElementById('toast');
+      box.innerHTML = '';
+      var t = document.createElement('div');
+      t.className = 't ' + (type || '');
+      t.innerHTML = '<span class="grow">' + esc(msg) + '</span>' + (action ? '<button>' + esc(action.label) + '</button>' : '');
+      box.appendChild(t);
+      if (action) t.querySelector('button').onclick = function () { hide(); action.run(); };
+      requestAnimationFrame(function () { t.classList.add('show'); });
+      function hide() { t.classList.remove('show'); setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 250); }
+      clearTimeout(App._toastT);
+      App._toastT = setTimeout(hide, action ? 5000 : 2600);
+    },
+    /* پیش از کار برگشت‌ناپذیر: امکان «بازگردانی» */
+    undoable: function (msg, fn) {
+      var snap = JSON.stringify(S.data);
+      fn();
+      S.commit(); App.refresh();
+      App.toast(msg, '', { label: 'بازگردانی', run: function () { S.replaceAll(JSON.parse(snap)); App.refresh(); App.toast('بازگردانی شد'); } });
+    },
+
+    /* ---------- برگه‌ی پایینی ---------- */
+    sheet: function (o) {
+      var scrim = document.createElement('div'); scrim.className = 'scrim';
+      var el = document.createElement('div'); el.className = 'sheet' + (o.full ? ' full' : '');
+      el.innerHTML = (o.full ? '' : '<div class="grab"></div>') +
+        '<header>' + (o.full ? '<button class="icon-btn" data-x>' + App.icon('arrow-right') + '</button>' : '') +
+        '<h3>' + esc(o.title || '') + '</h3>' + (o.headerExtra || '') +
+        (o.full ? '' : '<button class="icon-btn" data-x>' + App.icon('x') + '</button>') + '</header>' +
+        '<div class="body">' + (o.body || '') + '</div>' + (o.footer ? '<footer>' + o.footer + '</footer>' : '');
+      document.body.appendChild(scrim); document.body.appendChild(el);
+      var ctl = {
+        el: el, body: el.querySelector('.body'),
+        close: function (silent) {
+          if (ctl.closed) return; ctl.closed = true;
+          App.sheets = App.sheets.filter(function (s) { return s !== ctl; });
+          el.classList.remove('show'); scrim.classList.remove('show');
+          setTimeout(function () { el.remove(); scrim.remove(); }, 260);
+          if (!silent && o.onClose) o.onClose();
+        },
+        setBody: function (html) { ctl.body.innerHTML = html; }
+      };
+      scrim.onclick = function () { ctl.close(); };
+      Array.prototype.forEach.call(el.querySelectorAll('[data-x]'), function (b) { b.onclick = function () { ctl.close(); }; });
+      App.sheets.push(ctl);
+      requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.add('show'); scrim.classList.add('show'); }); });
+      if (o.handlers) App.bind(el, o.handlers, ctl);
+      App.wire(el);
+      if (o.onOpen) o.onOpen(ctl);
+      return ctl;
+    },
+    dialog: function (o) {
+      return new Promise(function (resolve) {
+        var scrim = document.createElement('div'); scrim.className = 'scrim top';
+        var el = document.createElement('div'); el.className = 'dialog';
+        el.innerHTML = '<h3>' + esc(o.title) + '</h3>' + (o.message ? '<p>' + esc(o.message) + '</p>' : '') + (o.html || '') +
+          '<div class="btn-row">' + (o.cancel === false ? '' : '<button class="btn ghost" data-r="0">' + esc(o.cancel || 'انصراف') + '</button>') +
+          '<button class="btn ' + (o.danger ? 'danger' : '') + '" data-r="1">' + esc(o.ok || 'تأیید') + '</button></div>';
+        document.body.appendChild(scrim); document.body.appendChild(el);
+        var ctl = { close: function () { done(false); } };
+        App.sheets.push(ctl);
+        requestAnimationFrame(function () { el.classList.add('show'); scrim.classList.add('show'); });
+        function done(v) {
+          App.sheets = App.sheets.filter(function (s) { return s !== ctl; });
+          el.classList.remove('show'); scrim.classList.remove('show');
+          setTimeout(function () { el.remove(); scrim.remove(); }, 200);
+          resolve(v ? (o.read ? o.read(el) : true) : false);
+        }
+        scrim.onclick = function () { done(false); };
+        Array.prototype.forEach.call(el.querySelectorAll('[data-r]'), function (b) { b.onclick = function () { done(b.dataset.r === '1'); }; });
+        var inp = el.querySelector('input'); if (inp) setTimeout(function () { inp.focus(); }, 250);
+      });
+    },
+    confirm: function (title, message, ok, danger) { return App.dialog({ title: title, message: message, ok: ok || 'تأیید', danger: danger }); },
+    alert: function (title, message) { return App.dialog({ title: title, message: message, ok: 'باشه', cancel: false }); },
+    menu: function (title, items) {   // items: [{icon, label, sub, run, danger}]
+      var ctl = App.sheet({
+        title: title,
+        body: '<div class="menu-list">' + items.map(function (it, i) {
+          return '<button data-i="' + i + '"><span class="ic-soft ' + (it.danger ? 'c-danger' : (it.cls || 'c-primary')) + '">' + App.icon(it.icon) + '</span><span class="grow">' + esc(it.label) +
+            (it.sub ? '<span class="s">' + esc(it.sub) + '</span>' : '') + '</span></button>';
+        }).join('') + '</div>'
+      });
+      Array.prototype.forEach.call(ctl.el.querySelectorAll('[data-i]'), function (b) {
+        b.onclick = function () { ctl.close(true); setTimeout(function () { items[+b.dataset.i].run(); }, 120); };
+      });
+      return ctl;
+    },
+
+    /* ---------- رویدادها ---------- */
+    bind: function (root, handlers, ctx) {
+      root.addEventListener('click', function (e) {
+        var el = e.target.closest('[data-act]');
+        if (!el || !root.contains(el)) return;
+        var fn = handlers[el.dataset.act];
+        if (fn) { e.preventDefault(); fn(el, el.dataset.id, e, ctx); }
+      });
+    },
+    wire: function (root) {   // ورودی مبلغ، تاریخ، واحد
+      Array.prototype.forEach.call(root.querySelectorAll('input[data-money]'), function (inp) {
+        var w = inp.closest('.field') && inp.closest('.field').querySelector('.words');
+        function upd() {
+          var raw = U.toLatin(inp.value).replace(/[^\d]/g, '');
+          var v = raw ? parseInt(raw, 10) : 0;
+          var pos = inp.value.length - inp.selectionStart;
+          inp.value = raw ? U.group(v) : '';
+          try { var p = Math.max(0, inp.value.length - pos); inp.setSelectionRange(p, p); } catch (e) { /* */ }
+          if (w) w.textContent = v ? U.words(v) + ' ' + App.unitName() : '';
+        }
+        inp.addEventListener('input', upd);
+        if (inp.value) upd();
+      });
+      Array.prototype.forEach.call(root.querySelectorAll('input[data-digits]'), function (inp) {
+        inp.addEventListener('input', function () { var v = U.toLatin(inp.value); if (v !== inp.value) inp.value = v; });
+      });
+      Array.prototype.forEach.call(root.querySelectorAll('[data-date]'), function (btn) {
+        btn.addEventListener('click', function () {
+          App.datePicker(btn.dataset.value).then(function (v) {
+            if (!v) return;
+            btn.dataset.value = v;
+            btn.querySelector('.grow').textContent = J.label(v, true);
+            btn.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+        });
+      });
+      Array.prototype.forEach.call(root.querySelectorAll('[data-unitpick]'), function (btn) {
+        btn.addEventListener('click', function () {
+          App.pickUnit(btn.dataset.value).then(function (id) {
+            if (!id) return;
+            btn.dataset.value = id;
+            var u = S.unit(id), oc = S.occupant(u);
+            btn.querySelector('.grow').innerHTML = esc(S.unitTitle(u)) + (oc.name ? ' <span class="muted small">— ' + esc(oc.name) + '</span>' : '');
+            btn.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+        });
+      });
+    },
+
+    /* ---------- سازنده‌ی فیلدها ---------- */
+    field: function (name, label, value, o) {
+      o = o || {};
+      return '<label class="field"><span class="l">' + esc(label) + '</span><input name="' + name + '" value="' + esc(value == null ? '' : value) + '"' +
+        (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') + (o.type ? ' type="' + o.type + '"' : ' type="text"') +
+        (o.inputmode ? ' inputmode="' + o.inputmode + '"' : '') + (o.digits ? ' data-digits dir="ltr" style="text-align:right"' : '') +
+        (o.maxlength ? ' maxlength="' + o.maxlength + '"' : '') + ' autocomplete="off">' + (o.hint ? '<span class="hint">' + esc(o.hint) + '</span>' : '') + '</label>';
+    },
+    moneyField: function (name, label, value, o) {
+      o = o || {};
+      var v = value ? U.group(App.toDisplay(value)) : '';
+      return '<label class="field"><span class="l">' + esc(label) + '</span><span class="affix"><input name="' + name + '" data-money inputmode="numeric" value="' + v + '"' +
+        (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : ' placeholder="۰"') + ' autocomplete="off"><em>' + App.unitName() + '</em></span>' +
+        (o.noWords ? '' : '<span class="words"></span>') + (o.hint ? '<span class="hint">' + esc(o.hint) + '</span>' : '') + '</label>';
+    },
+    numField: function (name, label, value, o) {
+      o = o || {};
+      return '<label class="field"><span class="l">' + esc(label) + '</span><input name="' + name + '" inputmode="' + (o.decimal ? 'decimal' : 'numeric') + '" data-digits value="' + esc(value == null || value === '' ? '' : value) + '"' +
+        (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') + ' autocomplete="off" dir="ltr" style="text-align:right">' + (o.hint ? '<span class="hint">' + esc(o.hint) + '</span>' : '') + '</label>';
+    },
+    textArea: function (name, label, value, o) {
+      o = o || {};
+      return '<label class="field"><span class="l">' + esc(label) + '</span><textarea name="' + name + '"' + (o.rows ? ' rows="' + o.rows + '"' : '') +
+        (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') + '>' + esc(value || '') + '</textarea></label>';
+    },
+    dateField: function (name, label, value) {
+      value = value || J.today();
+      return '<div class="field"><span class="l">' + esc(label) + '</span><button type="button" class="picker-btn" data-date="' + name + '" data-value="' + value + '">' +
+        App.icon('calendar', 'sm') + '<span class="grow">' + J.label(value, true) + '</span>' + App.icon('chevron-down', 'sm') + '</button></div>';
+    },
+    unitField: function (name, label, value) {
+      var u = value ? S.unit(value) : null, oc = u ? S.occupant(u) : null;
+      return '<div class="field"><span class="l">' + esc(label) + '</span><button type="button" class="picker-btn" data-unitpick="' + name + '" data-value="' + (value || '') + '">' +
+        App.icon('door-open', 'sm') + '<span class="grow">' + (u ? esc(S.unitTitle(u)) + (oc.name ? ' <span class="muted small">— ' + esc(oc.name) + '</span>' : '') : '<span class="ph">انتخاب واحد</span>') + '</span>' +
+        App.icon('chevron-down', 'sm') + '</button></div>';
+    },
+    choice: function (name, options, value, cls) {   // options: [[value, label, icon]]
+      return '<div class="choice ' + (cls || '') + '" data-choice="' + name + '" data-value="' + esc(value) + '">' + options.map(function (o) {
+        return '<button type="button" data-v="' + esc(o[0]) + '" class="' + (String(o[0]) === String(value) ? 'on' : '') + '">' + (o[2] ? App.icon(o[2], 'xs') : '') + esc(o[1]) + '</button>';
+      }).join('') + '</div>';
+    },
+    switchRow: function (name, label, checked, sub) {
+      return '<label class="switch-row"><span class="grow"><b style="font-size:14.5px">' + esc(label) + '</b>' + (sub ? '<br><span class="small muted">' + esc(sub) + '</span>' : '') +
+        '</span><span class="switch"><input type="checkbox" name="' + name + '"' + (checked ? ' checked' : '') + '><i></i></span></label>';
+    },
+    wireChoices: function (root, onChange) {
+      Array.prototype.forEach.call(root.querySelectorAll('[data-choice]'), function (box) {
+        box.addEventListener('click', function (e) {
+          var b = e.target.closest('button[data-v]'); if (!b) return;
+          Array.prototype.forEach.call(box.querySelectorAll('button'), function (x) { x.classList.toggle('on', x === b); });
+          box.dataset.value = b.dataset.v;
+          if (onChange) onChange(box.dataset.choice, b.dataset.v);
+        });
+      });
+    },
+    val: function (root, name) {
+      var el = root.querySelector('[name="' + name + '"]');
+      if (el) {
+        if (el.type === 'checkbox') return el.checked;
+        if (el.hasAttribute('data-money')) return App.fromDisplay(U.parseNum(el.value));
+        return el.value.trim();
+      }
+      el = root.querySelector('[data-date="' + name + '"],[data-unitpick="' + name + '"],[data-choice="' + name + '"]');
+      return el ? el.dataset.value : '';
+    },
+    num: function (root, name) { return U.parseNum(App.val(root, name)); },
+    invalid: function (root, name, msg) {
+      var el = root.querySelector('[name="' + name + '"],[data-date="' + name + '"],[data-unitpick="' + name + '"]');
+      if (el) { el.classList.add('err'); el.style.borderColor = 'var(--danger)'; try { el.focus(); } catch (e) { /* */ } setTimeout(function () { el.style.borderColor = ''; el.classList.remove('err'); }, 2000); }
+      App.toast(msg, 'error');
+      return false;
+    },
+
+    /* ---------- تاریخ‌گزین شمسی ---------- */
+    datePicker: function (value) {
+      return new Promise(function (resolve) {
+        var sel = J.parse(value) || J.parse(J.today()), view = { jy: sel.jy, jm: sel.jm }, today = J.today(), picked = null;
+        var ctl = App.sheet({ title: 'انتخاب تاریخ', body: '<div data-dp></div>', onClose: function () { resolve(picked); } });
+        function render() {
+          var first = J.toDate(J.make(view.jy, view.jm, 1)), offset = (first.getDay() + 1) % 7, len = J.monthLength(view.jy, view.jm);
+          var h = '<div class="dp-head"><button class="icon-btn" data-m="-1">' + App.icon('chevron-right') + '</button><b>' + J.MONTHS[view.jm - 1] + ' ' + view.jy +
+            '</b><button class="icon-btn" data-m="1">' + App.icon('chevron-left') + '</button></div><div class="dp-grid">';
+          ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].forEach(function (w) { h += '<div class="w">' + w + '</div>'; });
+          for (var i = 0; i < offset; i++) h += '<div></div>';
+          for (var d = 1; d <= len; d++) {
+            var s = J.make(view.jy, view.jm, d), cls = [];
+            if (s === today) cls.push('today');
+            if (value && s === value) cls.push('sel');
+            if ((offset + d - 1) % 7 === 6) cls.push('fri');
+            h += '<button data-d="' + s + '" class="' + cls.join(' ') + '">' + d + '</button>';
+          }
+          h += '</div><div class="btn-row" style="margin-top:14px"><button class="btn soft" data-today>امروز</button><button class="btn line" data-yest>دیروز</button></div>';
+          ctl.body.querySelector('[data-dp]').innerHTML = h;
+        }
+        ctl.body.addEventListener('click', function (e) {
+          var m = e.target.closest('[data-m]'), d = e.target.closest('[data-d]');
+          if (m) { var t = view.jy * 12 + view.jm - 1 + (+m.dataset.m); view = { jy: Math.floor(t / 12), jm: t % 12 + 1 }; render(); }
+          else if (d) { picked = d.dataset.d; ctl.close(); }
+          else if (e.target.closest('[data-today]')) { picked = today; ctl.close(); }
+          else if (e.target.closest('[data-yest]')) { picked = J.addDays(today, -1); ctl.close(); }
+        });
+        render();
+      });
+    },
+    monthPicker: function (period) {
+      return new Promise(function (resolve) {
+        var p = J.periodParts(period || J.currentPeriod()), year = p.jy, picked = null;
+        var ctl = App.sheet({ title: 'انتخاب ماه', body: '<div data-mp></div>', onClose: function () { resolve(picked); } });
+        function render() {
+          var h = '<div class="dp-head"><button class="icon-btn" data-y="-1">' + App.icon('chevron-right') + '</button><b>' + year + '</b><button class="icon-btn" data-y="1">' + App.icon('chevron-left') + '</button></div><div class="dp-grid" style="grid-template-columns:repeat(3,1fr)">';
+          J.MONTHS.forEach(function (m, i) {
+            var per = J.periodOf(year, i + 1);
+            h += '<button data-p="' + per + '" class="' + (per === period ? 'sel' : per === J.currentPeriod() ? 'today' : '') + '">' + m + '</button>';
+          });
+          ctl.body.querySelector('[data-mp]').innerHTML = h + '</div>';
+        }
+        ctl.body.addEventListener('click', function (e) {
+          var y = e.target.closest('[data-y]'), b = e.target.closest('[data-p]');
+          if (y) { year += +y.dataset.y; render(); }
+          else if (b) { picked = b.dataset.p; ctl.close(); }
+        });
+        render();
+      });
+    },
+    pickUnit: function (current) {
+      return new Promise(function (resolve) {
+        var picked = null, bal = S.balances();
+        var units = S.unitsSorted();
+        if (!units.length) { App.toast('اول واحدها را تعریف کنید'); resolve(null); return; }
+        var ctl = App.sheet({
+          title: 'انتخاب واحد',
+          body: (units.length > 6 ? '<div class="search">' + App.icon('search', 'sm') + '<input placeholder="جست‌وجوی شماره یا نام…" data-q></div>' : '') + '<div class="list" data-l></div>',
+          onClose: function () { resolve(picked); }
+        });
+        function render(q) {
+          q = U.toLatin(q || '').trim();
+          ctl.body.querySelector('[data-l]').innerHTML = units.filter(function (u) {
+            if (!q) return true;
+            var oc = S.occupant(u);
+            return (String(u.no) + ' ' + oc.name + ' ' + u.owner.name + ' ' + u.tenant.name).indexOf(q) >= 0;
+          }).map(function (u) {
+            var oc = S.occupant(u), b = bal[u.id].total;
+            return '<button class="item" data-u="' + u.id + '"><span class="unit-badge ' + (b > 0 ? 'debt' : '') + '">' + esc(u.no) + '</span><span class="grow"><span class="t">' + esc(oc.name || 'بدون نام') +
+              '</span><br><span class="s">' + esc(oc.role) + '</span></span>' + (b ? '<span class="amt ' + (b > 0 ? 'neg' : 'pos') + '">' + App.money(Math.abs(b)) + '<br><span class="s">' + (b > 0 ? 'بدهکار' : 'بستانکار') + '</span></span>' : '') +
+              (u.id === current ? App.icon('check', 'sm') : '') + '</button>';
+          }).join('') || '<div class="empty">چیزی پیدا نشد</div>';
+        }
+        ctl.body.addEventListener('click', function (e) { var b = e.target.closest('[data-u]'); if (b) { picked = b.dataset.u; ctl.close(); } });
+        var q = ctl.body.querySelector('[data-q]'); if (q) q.addEventListener('input', function () { render(q.value); });
+        render('');
+      });
+    },
+
+    /* ---------- مسیریابی ---------- */
+    go: function (route, params, replace) {
+      var main = document.getElementById('view');
+      if (App.stack.length) App.stack[App.stack.length - 1].scroll = window.scrollY;
+      var entry = { route: route, params: params || {} };
+      if (replace || !App.stack.length) App.stack[Math.max(0, App.stack.length - 1)] = entry;
+      else App.stack.push(entry);
+      App.render(true);
+      if (main) window.scrollTo(0, 0);
+    },
+    tab: function (route) {   // تب‌ها پشته را از نو می‌سازند
+      App.stack = [{ route: 'home', params: {} }];
+      if (route !== 'home') App.stack.push({ route: route, params: {} });
+      App.render(true); window.scrollTo(0, 0);
+    },
+    back: function () {
+      if (App.sheets.length) { App.sheets[App.sheets.length - 1].close(); return true; }
+      if (App.locked) return false;
+      if (App.stack.length > 1) {
+        App.stack.pop(); App.render(true);
+        var sc = App.stack[App.stack.length - 1].scroll || 0;
+        setTimeout(function () { window.scrollTo(0, sc); }, 0);
+        return true;
+      }
+      return false;
+    },
+    current: function () { return App.stack[App.stack.length - 1] || { route: 'home', params: {} }; },
+    refresh: function () { App.render(false); },
+    render: function (fresh) {
+      var root = document.getElementById('app');
+      if (App.locked) return;
+      if (!S.b) { App.views.welcome(root); App.setBars(); return; }
+      var cur = App.current(), v = App.views[cur.route] || App.views.home;
+      var def = v.def ? v.def(cur.params) : {};
+      var tabs = def.tab != null;
+      var sy = window.scrollY;
+      root.innerHTML =
+        '<header class="topbar" id="topbar">' + (def.backBtn === false || tabs ? '' : '<button class="icon-btn" data-nav="back">' + App.icon('arrow-right') + '</button>') +
+        (def.header || '<h1>' + esc(def.title || '') + (def.sub ? '<span class="sub">' + esc(def.sub) + '</span>' : '') + '</h1>') +
+        (def.actions || []).map(function (a) { return '<button class="icon-btn" data-top="' + a.id + '" aria-label="' + esc(a.label || '') + '">' + App.icon(a.icon) + '</button>'; }).join('') +
+        '</header><main id="view" class="' + (tabs ? '' : 'no-tabs') + '"></main>' +
+        (def.fab ? '<button class="fab" id="fab">' + App.icon(def.fab.icon || 'plus') + (def.fab.label ? '<span>' + esc(def.fab.label) + '</span>' : '') + '</button>' : '') +
+        (tabs ? App.tabbar(def.tab) : '');
+      var main = document.getElementById('view');
+      main.innerHTML = v.render(cur.params, def) || '';
+      if (v.handlers) App.bind(main, v.handlers(cur.params));
+      App.wire(main);
+      if (v.after) v.after(main, cur.params);
+      root.querySelector('#topbar').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-nav],[data-top],[data-switch]'); if (!b) return;
+        if (b.dataset.nav === 'back') App.back();
+        else if (b.dataset.switch != null) App.buildingSwitcher();
+        else (def.actions || []).forEach(function (a) { if (a.id === b.dataset.top) a.run(); });
+      });
+      if (def.fab) document.getElementById('fab').onclick = def.fab.run;
+      if (tabs) root.querySelector('.tabbar').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-tab]'); if (b) App.tab(b.dataset.tab);
+      });
+      if (!fresh) window.scrollTo(0, sy);
+      App.onScroll();
+    },
+    tabbar: function (on) {
+      var tabs = [['home', 'خانه', 'house'], ['units', 'واحدها', 'building-2'], ['finance', 'مالی', 'wallet'], ['reports', 'گزارش', 'chart-column'], ['more', 'بیشتر', 'layout-grid']];
+      return '<nav class="tabbar">' + tabs.map(function (t) {
+        return '<button data-tab="' + t[0] + '" class="' + (t[0] === on ? 'on' : '') + '"><span class="pill">' + App.icon(t[2]) + '</span>' + t[1] + '</button>';
+      }).join('') + '</nav>';
+    },
+    onScroll: function () {
+      var t = document.getElementById('topbar'); if (t) t.classList.toggle('scrolled', window.scrollY > 4);
+    },
+    buildingSwitcher: function () {
+      var items = S.data.buildings.map(function (b) {
+        return { icon: b.id === S.b.id ? 'circle-check' : 'building-2', label: b.name, sub: b.units.length + ' واحد', cls: b.id === S.b.id ? 'c-primary' : 'c-muted', run: function () { S.setActive(b.id); App.tab('home'); } };
+      });
+      items.push({ icon: 'plus', label: 'افزودن ساختمان جدید', cls: 'c-accent', run: function () { App.forms.building(null); } });
+      App.menu('ساختمان‌های شما', items);
+    },
+
+    /* ---------- ظاهر ---------- */
+    applyTheme: function () {
+      var t = S.data.settings.theme, dark = t === 'dark' || (t === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+      App.setBars();
+    },
+    setBars: function () {
+      if (!N || !N.setBars) return;
+      var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      try { N.setBars(dark ? '#0D1412' : '#F3F6F5', dark ? '#16201D' : '#FFFFFF', !dark); } catch (e) { /* */ }
+    },
+
+    /* ---------- پل به اندروید (با جایگزین مرورگر) ---------- */
+    shareText: function (text, title) {
+      if (N) { N.shareText(text, title || 'سرایار'); return; }
+      if (navigator.share) { navigator.share({ text: text }).catch(function () { }); return; }
+      App.copy(text);
+    },
+    copy: function (text) {
+      if (N && N.copy) { N.copy(text); App.toast('کپی شد'); return; }
+      var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); App.toast('کپی شد'); } catch (e) { /* */ }
+      ta.remove();
+    },
+    dial: function (phone) {
+      if (!phone) { App.toast('شماره‌ای ثبت نشده'); return; }
+      if (N) N.dial(U.normPhone(phone)); else location.href = 'tel:' + U.normPhone(phone);
+    },
+    sms: function (phones, body) {
+      phones = (Array.isArray(phones) ? phones : [phones]).map(U.normPhone).filter(Boolean);
+      if (!phones.length) { App.toast('شماره‌ی موبایلی ثبت نشده'); return; }
+      if (N) N.sms(phones.join(';'), body || '');
+      else location.href = 'sms:' + phones.join(',') + '?body=' + encodeURIComponent(body || '');
+    },
+    printHtml: function (html, name) {
+      if (N) { N.print(html, name || 'سرایار'); return; }
+      var f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-9999px';
+      document.body.appendChild(f);
+      f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+      setTimeout(function () { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(function () { f.remove(); }, 2000); }, 400);
+    },
+    saveFile: function (name, mime, text) {   // پرونده‌ی متنی (پشتیبان، CSV)
+      if (N) { N.saveFile(name, mime, text); return; }
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    },
+    shareFile: function (name, mime, text) {
+      if (N) { N.shareFile(name, mime, text); return; }
+      App.saveFile(name, mime, text);
+    },
+    shareImage: function (dataUrl, name, text) {
+      var b64 = dataUrl.split(',')[1];
+      if (N) { N.shareImage(b64, name, text || ''); return; }
+      var a = document.createElement('a'); a.href = dataUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    },
+
+    /* ---------- قفل ---------- */
+    hash: function (s) {
+      var str = 'sarayar:' + s, h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+      for (var i = 0; i < str.length; i++) { var c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      return (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16);
+    },
+    lock: function () {
+      if (!S.data.settings.pin) return;
+      App.locked = true;
+      App.sheets.slice().forEach(function (s) { s.close(true); });
+      var root = document.getElementById('app'), entered = '';
+      root.innerHTML = '<div class="lock"><img class="logo" src="img/logo.svg" alt=""><b style="font-size:18px">سرایار</b><span class="muted small">رمز ورود را وارد کنید</span>' +
+        '<div class="pin-dots" id="dots"><i></i><i></i><i></i><i></i></div><div class="keypad">' +
+        [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) { return '<button data-k="' + n + '">' + n + '</button>'; }).join('') +
+        '<button class="ghost"></button><button data-k="0">0</button><button class="ghost" data-k="del">' + App.icon('arrow-right') + '</button></div></div>';
+      var dots = root.querySelectorAll('#dots i');
+      root.querySelector('.keypad').addEventListener('click', function (e) {
+        var k = e.target.closest('[data-k]'); if (!k) return;
+        if (k.dataset.k === 'del') entered = entered.slice(0, -1);
+        else if (entered.length < 4) entered += k.dataset.k;
+        Array.prototype.forEach.call(dots, function (d, i) { d.classList.toggle('on', i < entered.length); });
+        if (entered.length === 4) {
+          if (App.hash(entered) === S.data.settings.pin) { App.locked = false; App.render(true); }
+          else {
+            var box = root.querySelector('#dots'); box.classList.add('shake');
+            setTimeout(function () { box.classList.remove('shake'); entered = ''; Array.prototype.forEach.call(dots, function (d) { d.classList.remove('on'); }); }, 450);
+          }
+        }
+      });
+    },
+
+    start: function () {
+      S.load();
+      App.applyTheme();
+      if (window.matchMedia) {
+        var mq = matchMedia('(prefers-color-scheme: dark)');
+        var fn = function () { if (S.data.settings.theme === 'system') App.applyTheme(); };
+        if (mq.addEventListener) mq.addEventListener('change', fn); else if (mq.addListener) mq.addListener(fn);
+      }
+      window.addEventListener('scroll', App.onScroll, { passive: true });
+      App.stack = [{ route: 'home', params: {} }];
+      if (S.data.settings.pin) App.lock(); else App.render(true);
+    }
+  };
+
+  /* فراخوانی از سمت اندروید */
+  window.__back = function () { return App.back() ? 1 : 0; };
+  var pausedAt = 0;
+  window.__onPause = function () { pausedAt = Date.now(); S.saveNow(); };
+  window.__onResume = function () { if (S.data && S.data.settings.pin && !App.locked && pausedAt && Date.now() - pausedAt > 60000) App.lock(); };
+  window.__nativeResult = function (kind, ok, msg) {
+    if (kind === 'saveFile') App.toast(ok ? 'ذخیره شد' : (msg || 'ذخیره انجام نشد'), ok ? '' : 'error');
+  };
+
+  window.App = App;
+})();

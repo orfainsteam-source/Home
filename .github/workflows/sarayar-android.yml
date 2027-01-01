@@ -1,0 +1,48 @@
+# سرایار: با هر تغییر در پوشه‌ی sarayar، فایل APK ساخته و به‌صورت «پیش‌انتشار» در Releases گذاشته می‌شود.
+# برای امضای نسخه‌ی بازار، این Secrets را در تنظیمات مخزن بسازید: SARAYAR_KEYSTORE_B64، SARAYAR_KS_PASS، SARAYAR_KEY_ALIAS
+name: Sarayar Android
+
+on:
+  push:
+    paths: ["sarayar/**", ".github/workflows/sarayar-android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sarayar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+          OUT_APK: build/Sarayar-1.0.${{ github.run_number }}.apk
+          SARAYAR_KEYSTORE_B64: ${{ secrets.SARAYAR_KEYSTORE_B64 }}
+          SARAYAR_KS_PASS: ${{ secrets.SARAYAR_KS_PASS }}
+          SARAYAR_KEY_ALIAS: ${{ secrets.SARAYAR_KEY_ALIAS }}
+        run: bash sarayar/android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sarayar-apk
+          path: sarayar/android/build/Sarayar-*.apk
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="1.0.${{ github.run_number }}"
+          gh release create "sarayar-v$V" "sarayar/android/build/Sarayar-$V.apk" \
+            --target "${{ github.sha }}" --prerelease --latest=false \
+            --title "سرایار — نسخه‌ی $V" \
+            --notes "نسخه‌ی آزمایشی سرایار (مدیریت ساختمان) برای اندروید ۷ به بالا. فایل Sarayar-$V.apk را روی گوشی دانلود و نصب کنید."
